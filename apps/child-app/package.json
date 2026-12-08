@@ -1,0 +1,23 @@
+{
+  "name": "elder-call-child-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "老年人一键呼叫平台 - 子女端 App（Vue3 + Vite，H5 可浏览器运行，可用 Capacitor 套壳为 Android/iOS）",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5173",
+    "build": "vite build",
+    "preview": "vite preview --port 4173"
+  },
+  "dependencies": {
+    "axios": "^1.7.9",
+    "pinia": "^2.3.0",
+    "vue": "^3.5.13",
+    "vue-router": "^4.5.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^5.2.1",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.7"
+  }
+}

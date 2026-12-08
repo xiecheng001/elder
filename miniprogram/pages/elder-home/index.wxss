@@ -1,0 +1,60 @@
+.elder__header {
+  padding: 24rpx 8rpx 32rpx;
+}
+
+.elder__title {
+  font-size: 56rpx;
+  font-weight: 700;
+  color: #1f2937;
+}
+
+.elder__desc {
+  margin-top: 16rpx;
+  font-size: 32rpx;
+  color: #6b7280;
+  line-height: 1.7;
+}
+
+.elder__empty {
+  font-size: 40rpx;
+  font-weight: 600;
+  margin-bottom: 16rpx;
+}
+
+.elder-card__status {
+  font-size: 48rpx;
+  font-weight: 700;
+  color: #1d4ed8;
+}
+
+.elder-card__category {
+  font-size: 36rpx;
+  margin-top: 8rpx;
+}
+
+.elder-card__time {
+  font-size: 32rpx;
+  color: #4b5563;
+  margin-top: 8rpx;
+}
+
+.elder-card__price {
+  font-size: 32rpx;
+  color: #6b7280;
+  margin-top: 8rpx;
+}
+
+.elder-card--active {
+  border: 4rpx solid #1d4ed8;
+}
+
+.elder__refresh {
+  font-size: 34rpx;
+  padding: 26rpx 0;
+}
+
+.elder__switch {
+  font-size: 30rpx;
+  padding: 20rpx 0;
+  margin-top: 24rpx;
+}

@@ -1,0 +1,126 @@
+<view class="container">
+  <view wx:if="{{loading}}" class="card muted">订单加载中…</view>
+
+  <block wx:else>
+    <view wx:if="{{isElder}}" class="notice">
+      老人端仅用于查看服务进度，无需在手机上操作；如需修改或取消，请联系子女协助。
+    </view>
+
+    <view class="card">
+      <view class="row-between">
+        <view class="detail-category">{{view.category}}</view>
+        <view class="tag {{view.statusClass}}">{{view.statusText}}</view>
+      </view>
+      <view class="muted detail-id">订单号 {{view.id}}</view>
+      <view wx:if="{{view.createdText}}" class="muted detail-id">创建时间 {{view.createdText}}</view>
+      <view wx:if="{{view.providerText}}" class="muted detail-id">服务人员 {{view.providerText}}</view>
+    </view>
+
+    <view class="card">
+      <view class="section__title">服务进度</view>
+      <status-timeline status="{{view.status}}" events="{{timelineEvents}}" />
+      <view wx:if="{{subscribeTip}}" class="muted detail-subscribe">{{subscribeTip}}</view>
+    </view>
+
+    <view wx:if="{{showLocation}}" class="card">
+      <view class="section__title">服务人员位置</view>
+      <view class="location">{{locationText}}</view>
+      <view class="field__hint">
+        为保护隐私，仅展示当前阶段与区域文案，不提供连续轨迹与实时地图。
+      </view>
+    </view>
+
+    <view wx:if="{{view.scheduleText && view.scheduleStatusText}}" class="card">
+      <view class="section__title">预约信息</view>
+      <view class="row-between detail-row">
+        <text class="muted">预约时间</text>
+        <text>{{view.scheduleText}}</text>
+      </view>
+      <view class="row-between detail-row">
+        <text class="muted">提醒状态</text>
+        <text>{{view.reminderText}}</text>
+      </view>
+      <view wx:if="{{deadlineText && view.status !== 'COMPLETED' && view.status !== 'CANCELLED'}}" class="row-between detail-row">
+        <text class="muted">免费取消截止</text>
+        <text>{{deadlineText}}</text>
+      </view>
+
+      <view
+        wx:if="{{view.status !== 'COMPLETED' && view.status !== 'CANCELLED'}}"
+        class="countdown {{countdownExpired ? 'countdown--expired' : ''}}"
+      >
+        {{countdownExpired ? '已超过免费取消时段，取消将扣 20%（上限 30 元）' : '距免费取消截止 ' + countdownText}}
+      </view>
+
+      <view wx:if="{{canReschedule || canCancel}}" class="actions-row">
+        <button wx:if="{{canReschedule}}" class="btn btn--ghost actions-row__btn" bindtap="onReschedule">改约</button>
+        <button wx:if="{{canCancel}}" class="btn btn--danger actions-row__btn" bindtap="onCancelOrder">取消订单</button>
+      </view>
+    </view>
+
+    <view class="card">
+      <view class="section__title">费用与支付</view>
+      <view class="row-between detail-row">
+        <text class="muted">参考价</text>
+        <text>{{view.refPriceText}}</text>
+      </view>
+      <view class="row-between detail-row">
+        <text class="muted">成交价</text>
+        <text class="detail-price">{{view.priceText}}</text>
+      </view>
+      <view wx:if="{{view.appointmentFee > 0}}" class="row-between detail-row">
+        <text class="muted">预约服务费</text>
+        <text>{{view.feeText}}</text>
+      </view>
+      <view class="row-between detail-row">
+        <text class="muted">支付方</text>
+        <text>{{view.paidByText}}</text>
+      </view>
+      <view wx:if="{{view.addressText}}" class="row-between detail-row">
+        <text class="muted">服务区域</text>
+        <text>{{view.addressText}}</text>
+      </view>
+    </view>
+
+    <view wx:if="{{showVoiceEntry}}" class="card">
+      <view class="section__title">老人求助语音</view>
+      <view class="muted">老人已授权查看语音，仅用于了解诉求。</view>
+      <button class="btn btn--ghost" disabled="{{voiceLoading}}" bindtap="onPlayVoice">
+        {{voiceLoading ? '加载中…' : '查看语音摘要并播放'}}
+      </button>
+      <view wx:if="{{asrText}}" class="voice-text">{{asrText}}</view>
+    </view>
+
+    <view wx:if="{{view.completionText || evidenceList.length}}" class="card">
+      <view class="section__title">完成留证</view>
+      <view class="muted">类型：{{view.completionText || '待上传'}}</view>
+      <view class="evidence-grid">
+        <view wx:for="{{evidenceList}}" wx:key="key" class="evidence-item">
+          <image
+            wx:if="{{item.url}}"
+            class="evidence-image"
+            src="{{item.url}}"
+            mode="aspectFill"
+            data-url="{{item.url}}"
+            bindtap="onPreviewEvidence"
+          />
+          <view wx:else class="evidence-placeholder">留证已提交</view>
+          <view class="evidence-label">{{item.label}}</view>
+        </view>
+      </view>
+    </view>
+
+    <view wx:if="{{canConfirm}}" class="actions-row detail-actions">
+      <button class="btn btn--primary actions-row__btn" bindtap="onConfirmOrder">确认完成</button>
+      <button class="btn btn--danger actions-row__btn" bindtap="onDispute">提出异议</button>
+    </view>
+
+    <button
+      wx:if="{{!isElder && view.status === 'PENDING_PAY'}}"
+      class="btn btn--primary"
+      bindtap="onGoPay"
+    >去支付</button>
+
+    <button class="btn btn--ghost" bindtap="onSwitchRole">切换角色</button>
+  </block>
+</view>

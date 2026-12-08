@@ -1,0 +1,6 @@
+{
+  "navigationBarTitleText": "代下单",
+  "usingComponents": {
+    "price-stepper": "/components/price-stepper/index"
+  }
+}

@@ -1,0 +1,51 @@
+<view class="container">
+  <view class="notice">
+    接单大厅仅展示类别、区域、费用等履约必需信息。语音、文字摘要与子女备注不会提供给接单人。
+  </view>
+
+  <view class="provider-actions">
+    <button class="btn btn--ghost provider-actions__item" disabled="{{locating}}" bindtap="onReportLocation">
+      {{locating ? '定位中…' : '上报当前位置'}}
+    </button>
+    <button class="btn btn--ghost provider-actions__item" bindtap="onSwitchRole">切换角色</button>
+  </view>
+
+  <view wx:if="{{loading}}" class="card muted">加载中…</view>
+
+  <view wx:elif="{{!list.length}}" class="card">
+    <view class="card__title">暂无可接订单</view>
+    <view class="muted">新的即时单或预约单进入抢单池后会出现在这里。</view>
+  </view>
+
+  <view
+    wx:for="{{list}}"
+    wx:key="id"
+    class="card order-card"
+    data-id="{{item.id}}"
+    bindtap="onDetail"
+  >
+    <view class="row-between">
+      <view class="order-card__category">{{item.category}}</view>
+      <view class="tag {{item.statusClass}}">{{item.statusText}}</view>
+    </view>
+
+    <view class="order-card__meta muted">区域：{{item.regionAddress || '接单前仅展示区域'}}</view>
+    <view class="order-card__meta muted">下单时间：{{item.createdText || '—'}}</view>
+    <view class="order-card__meta muted">预计费用：{{item.priceText}}</view>
+    <view wx:if="{{item.providerDisplayName}}" class="order-card__meta muted">
+      服务显示名：{{item.providerDisplayName}}
+    </view>
+
+    <view class="actions-row">
+      <button
+        wx:if="{{item.canAccept}}"
+        class="btn btn--primary actions-row__btn"
+        data-id="{{item.id}}"
+        catchtap="onAccept"
+      >接单</button>
+      <button class="btn btn--ghost actions-row__btn" data-id="{{item.id}}" catchtap="onDetail">
+        查看详情
+      </button>
+    </view>
+  </view>
+</view>

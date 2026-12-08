@@ -1,0 +1,39 @@
+.provider-actions {
+  display: flex;
+  margin-bottom: 20rpx;
+}
+
+.provider-actions__item {
+  flex: 1;
+  margin-right: 16rpx;
+  font-size: 26rpx;
+  padding: 14rpx 0;
+}
+
+.provider-actions__item:last-child {
+  margin-right: 0;
+}
+
+.order-card__category {
+  font-size: 34rpx;
+  font-weight: 600;
+}
+
+.order-card__meta {
+  margin-top: 10rpx;
+  font-size: 26rpx;
+}
+
+.actions-row {
+  display: flex;
+  margin-top: 20rpx;
+}
+
+.actions-row__btn {
+  flex: 1;
+  margin-right: 16rpx;
+}
+
+.actions-row__btn:last-child {
+  margin-right: 0;
+}

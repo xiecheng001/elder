@@ -1,0 +1,38 @@
+<view class="container">
+  <view wx:if="{{loading}}" class="card muted">加载中…</view>
+
+  <block wx:else>
+    <view class="card">
+      <view class="row-between">
+        <view class="detail-category">{{view.category}}</view>
+        <view class="tag {{view.statusClass}}">{{view.statusText}}</view>
+      </view>
+      <view class="muted detail-id">订单号 {{view.id}}</view>
+      <view class="muted detail-id">下单时间 {{view.createdText || '—'}}</view>
+      <view class="muted detail-id">服务区域 {{view.regionAddress || '接单前仅展示区域'}}</view>
+      <view class="muted detail-id">预计费用 {{view.priceText}}</view>
+      <view wx:if="{{view.providerDisplayName}}" class="muted detail-id">
+        服务显示名 {{view.providerDisplayName}}
+      </view>
+    </view>
+
+    <button wx:if="{{canAccept}}" class="btn btn--primary" bindtap="onAccept">接单</button>
+
+    <view class="card">
+      <view class="section__title">完成留证</view>
+      <view class="muted">证据会直接上传到平台指定存储位置，接单人无需也不应保存到相册。</view>
+      <evidence-uploader
+        order-id="{{id}}"
+        completion-type="{{completionType}}"
+        disabled="{{!canUpload}}"
+        bind:change="onEvidenceChange"
+      />
+    </view>
+
+    <view class="notice">
+      为保护老人隐私，本页仅展示履约必需信息：不包含语音、文字摘要、子女备注与完整联系方式。
+    </view>
+
+    <button class="btn btn--ghost" bindtap="onSwitchRole">切换角色</button>
+  </block>
+</view>

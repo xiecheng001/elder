@@ -1,0 +1,69 @@
+.empty {
+  text-align: left;
+}
+
+.segment {
+  display: flex;
+  background: #f3f4f6;
+  border-radius: 12rpx;
+  padding: 6rpx;
+  margin-bottom: 24rpx;
+}
+
+.segment__item {
+  flex: 1;
+  text-align: center;
+  padding: 18rpx 0;
+  border-radius: 10rpx;
+  font-size: 30rpx;
+  color: #4b5563;
+}
+
+.segment__item--active {
+  background: #ffffff;
+  color: #1d4ed8;
+  font-weight: 600;
+  box-shadow: 0 2rpx 8rpx rgba(31, 41, 55, 0.08);
+}
+
+.schedule {
+  border-top: 2rpx solid #f3f4f6;
+  padding-top: 24rpx;
+}
+
+.price-summary {
+  display: flex;
+  align-items: baseline;
+  margin-bottom: 16rpx;
+}
+
+.price-summary__label {
+  color: #6b7280;
+  font-size: 28rpx;
+  margin-right: 12rpx;
+}
+
+.price-summary__value {
+  font-size: 40rpx;
+  font-weight: 700;
+  color: #1d4ed8;
+}
+
+.textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 140rpx;
+  border: 2rpx solid #e5e7eb;
+  border-radius: 12rpx;
+  padding: 20rpx;
+  background: #fafafa;
+  font-size: 28rpx;
+}
+
+.reason {
+  margin-top: 20rpx;
+}
+
+.reason__hint {
+  color: #b45309;
+}

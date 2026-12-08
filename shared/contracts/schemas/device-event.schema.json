@@ -1,0 +1,114 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "schemaVersion": 1,
+  "title": "DeviceEvent",
+  "description": "设备事件上报契约（MQTT v1/devices/{deviceId}/events）。shared/contracts 为唯一真源（C-01/C-06）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "eventId",
+    "deviceId",
+    "firmwareVersion",
+    "timestampMs",
+    "type",
+    "audioRef",
+    "nfc",
+    "battery",
+    "errorCode"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "const": 1,
+      "description": "事件契约版本，后端按此版本校验后再入库（B-04）"
+    },
+    "eventId": {
+      "type": "string",
+      "maxLength": 36,
+      "description": "事件唯一标识，后端以唯一索引做幂等去重（B-05）"
+    },
+    "deviceId": {
+      "type": "string",
+      "maxLength": 32,
+      "description": "设备唯一标识，运行时从 NVS 读取，禁止硬编码（E-25）"
+    },
+    "firmwareVersion": {
+      "type": "string",
+      "maxLength": 16,
+      "description": "固件版本号，运行时读取，禁止硬编码（E-25）"
+    },
+    "timestampMs": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "事件产生的 UTC epoch 毫秒时间戳（G-09）"
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "CALL_TRIGGERED",
+        "HEARTBEAT",
+        "NFC_VERIFIED",
+        "LOW_BATTERY",
+        "OFFLINE_BACKFILL"
+      ],
+      "description": "事件类型（E-19）"
+    },
+    "audioRef": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 128,
+      "description": "音频对象存储 key 或 null；禁止 base64 内联、禁止二进制入库（B-06/G-08）"
+    },
+    "audioManifest": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 256,
+      "description": "分片清单 manifest 的对象存储 key 或 null（可选字段）"
+    },
+    "nfc": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state"
+      ],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "NONE",
+            "VERIFIED",
+            "FAILED"
+          ],
+          "description": "NFC 校验状态（E-20）"
+        }
+      }
+    },
+    "battery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mv"
+      ],
+      "properties": {
+        "mv": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5000,
+          "description": "电池电压（毫伏），0-5000"
+        }
+      }
+    },
+    "errorCode": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 99,
+      "description": "统一错误码，0 表示无错误（E-09）"
+    }
+  }
+}

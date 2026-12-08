@@ -1,0 +1,5 @@
+{
+    "python.terminal.useEnvFile": true,
+    "git.ignoreLimitWarning": true,
+    "idf.currentSetup": "D:\\esp\\v6.1.1\\esp-idf"
+}

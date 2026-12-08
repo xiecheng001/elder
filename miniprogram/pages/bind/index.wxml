@@ -1,0 +1,53 @@
+<view class="container">
+  <view class="notice">
+    绑定后由子女代为下单。详细地址与联系电话仅提交给服务端，不在手机本地保存。
+  </view>
+
+  <view class="card">
+    <view class="field">
+      <view class="field__label">老人姓名 *</view>
+      <input class="input" value="{{name}}" placeholder="请输入老人姓名" bindinput="onNameInput" />
+    </view>
+
+    <view class="field">
+      <view class="field__label">联系电话（可选）</view>
+      <input
+        class="input"
+        type="number"
+        value="{{phone}}"
+        placeholder="用于服务人员联系，平台将使用虚拟号"
+        bindinput="onPhoneInput"
+      />
+      <view class="field__hint">服务过程中使用虚拟号，订单完成后自动失效</view>
+    </view>
+
+    <view class="field">
+      <view class="field__label">所在区域 *</view>
+      <picker mode="region" value="{{region}}" bindchange="onRegionChange">
+        <view class="picker-value">
+          {{regionText || '请选择省 / 市 / 区'}}
+        </view>
+      </picker>
+    </view>
+
+    <view class="field">
+      <view class="field__label">详细地址（仅服务人员接单后可见）</view>
+      <input
+        class="input"
+        value="{{address}}"
+        placeholder="小区 / 楼栋 / 门牌"
+        bindinput="onAddressInput"
+      />
+      <view class="field__hint">接单前只展示区域，接单后才展示完整地址</view>
+    </view>
+
+    <view class="field">
+      <view class="field__label">与老人关系</view>
+      <input class="input" value="{{relation}}" bindinput="onRelationInput" />
+    </view>
+  </view>
+
+  <button class="btn btn--primary" disabled="{{submitting}}" bindtap="onSubmit">
+    {{submitting ? '绑定中…' : '完成绑定，下一步授权语音'}}
+  </button>
+</view>

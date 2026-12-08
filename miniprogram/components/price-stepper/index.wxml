@@ -1,0 +1,21 @@
+<view class="stepper">
+  <view class="stepper__range">参考价 {{refPrice}} 元，允许范围 ¥{{min}} ~ ¥{{max}}（±5%）</view>
+
+  <view class="stepper__control">
+    <button class="stepper__btn" disabled="{{disabled}}" bindtap="onDecrease">－</button>
+    <input
+      class="stepper__input"
+      type="digit"
+      disabled="{{disabled}}"
+      value="{{value}}"
+      bindblur="onInput"
+      bindconfirm="onInput"
+      placeholder="输入出价"
+    />
+    <button class="stepper__btn" disabled="{{disabled}}" bindtap="onIncrease">＋</button>
+  </view>
+
+  <view wx:if="{{diffText}}" class="stepper__diff {{outOfRange ? 'stepper__diff--warn' : ''}}">
+    {{diffText}}{{outOfRange ? '，超出 ±5% 范围，提交需填写理由并进入审核' : ''}}
+  </view>
+</view>

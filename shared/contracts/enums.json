@@ -1,0 +1,58 @@
+{
+  "orderStatus": [
+    "PENDING_PAY",
+    "PENDING_ACCEPT",
+    "ACCEPTED",
+    "DEPARTED",
+    "ARRIVED",
+    "IN_SERVICE",
+    "PENDING_CONFIRM",
+    "COMPLETED",
+    "CANCELLED",
+    "EXCEPTION",
+    "DISPUTED"
+  ],
+  "eventType": [
+    "CALL_TRIGGERED",
+    "HEARTBEAT",
+    "NFC_VERIFIED",
+    "LOW_BATTERY",
+    "OFFLINE_BACKFILL"
+  ],
+  "nfcState": [
+    "NONE",
+    "VERIFIED",
+    "FAILED"
+  ],
+  "scheduleStatus": [
+    "SCHEDULED",
+    "PENDING_ACCEPT",
+    "ACCEPTED",
+    "CANCELLED",
+    "EXPIRED"
+  ],
+  "completionType": [
+    "MEDICAL",
+    "ERRAND"
+  ],
+  "paidBy": [
+    "ELDER",
+    "CHILD",
+    "OTHER"
+  ],
+  "orderCategory": [
+    "陪诊",
+    "代取药",
+    "代缴费",
+    "代取送",
+    "上门协助",
+    "陪同办事",
+    "其他"
+  ],
+  "logLevel": [
+    "ERROR",
+    "WARN",
+    "INFO",
+    "DEBUG"
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "pages": [
+    "pages/role/index",
+    "pages/bind/index",
+    "pages/voice-auth/index",
+    "pages/order-create/index",
+    "pages/order-list/index",
+    "pages/order-detail/index",
+    "pages/pay/index",
+    "pages/provider-orders/index",
+    "pages/provider-order-detail/index",
+    "pages/elder-home/index"
+  ],
+  "window": {
+    "navigationBarBackgroundColor": "#1d4ed8",
+    "navigationBarTitleText": "安心到家",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#f4f6f8",
+    "backgroundTextStyle": "dark",
+    "enablePullDownRefresh": false
+  },
+  "permission": {
+    "scope.userLocation": {
+      "desc": "用于展示接单人所在区域与服务范围，不记录连续轨迹"
+    }
+  },
+  "requiredPrivateInfos": [
+    "getLocation"
+  ],
+  "sitemapLocation": "sitemap.json",
+  "style": "v2",
+  "lazyCodeLoading": "requiredComponents"
+}

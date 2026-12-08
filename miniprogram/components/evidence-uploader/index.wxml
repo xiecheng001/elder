@@ -1,0 +1,32 @@
+<view class="uploader">
+  <view class="uploader__tip">
+    {{completionType === 'MEDICAL' ? '陪诊类完成需留证：医嘱摘要、报告照片、身体状况' : '跑腿类完成需留证：物品照片、完成照片'}}
+  </view>
+
+  <view class="uploader__grid">
+    <view
+      wx:for="{{items}}"
+      wx:key="type"
+      class="uploader__item {{item.status === 'done' ? 'uploader__item--done' : ''}}"
+      data-type="{{item.type}}"
+      bindtap="choose"
+    >
+      <image
+        wx:if="{{item.localPath}}"
+        class="uploader__image"
+        src="{{item.localPath}}"
+        mode="aspectFill"
+        data-path="{{item.localPath}}"
+        catchtap="preview"
+      />
+      <view wx:else class="uploader__placeholder">
+        <view class="uploader__plus">＋</view>
+        <view class="uploader__label">{{item.label}}</view>
+      </view>
+      <view wx:if="{{uploadingType === item.type}}" class="uploader__mask">上传中…</view>
+      <view wx:if="{{item.status === 'done'}}" class="uploader__badge">已上传</view>
+    </view>
+  </view>
+
+  <view wx:if="{{disabled}}" class="uploader__disabled">当前状态不可上传证据</view>
+</view>

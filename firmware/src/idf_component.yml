@@ -1,0 +1,16 @@
+## ESP-IDF 组件管理器依赖
+## 必需组件：
+##   - espressif/mqtt      : E-22 MQTT QoS1 短连接发布事件（net_transport.c）
+##   - joltwallet/littlefs : E-12/E-17 录音分片与离线队列落盘（recorder/offline_queue）
+## Opus（E-27）使用 vendored 组件 components/esp-opus（78/esp-opus，MIT），
+## 不走组件仓库：当前网络对 components-file.espressif.com 返回 403。
+dependencies:
+  idf: ">=5.3"
+  espressif/mqtt: "^1.1.0"
+  joltwallet/littlefs: "^1.14.0"
+
+## 说明：PlatformIO 若支持组件清单会自动拉取；否则见 README 的手动放置方式。
+## 临时阶段（硬件联调）：components-file.espressif.com 访问受限（403），
+## 暂不引入 esp-libopus，recorder 走 PCM 直存（见 recorder.c 的 USE_OPUS 宏）。
+## 网络恢复后取消下方注释，并在 platformio.ini 增加 -DUSE_OPUS 即可切回 Opus。
+

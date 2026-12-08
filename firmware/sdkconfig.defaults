@@ -1,0 +1,32 @@
+# XIAO ESP32-S3：启用 PSRAM、关闭 release 调试日志（E-24）
+CONFIG_IDF_TARGET="esp32s3"
+# Flash 容量 8MB（与 board 一致，避免 "expected 8MB, found 2MB" mismatch）
+CONFIG_ESPTOOLPY_FLASHSIZE="8MB"
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_USE_MALLOC=y
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+
+# 日志级别：INFO（联调期需要看到按键/录音/分片日志；release 也可用 menuconfig 调回 WARN）
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+CONFIG_LOG_DEFAULT_LEVEL=3
+CONFIG_LOG_MAXIMUM_LEVEL=3
+
+# 看门狗（E-13）
+CONFIG_ESP_TASK_WDT_EN=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=10
+
+# 低功耗：启用自动 light sleep 预留（深度睡眠由代码显式进入）
+CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
+
+# app_main 任务栈：离线队列/序列化使用栈上固定缓冲，需 ≥8KB
+# app_main 任务栈：vendored esp-opus 编译时定义了 USE_ALLOCA，opus_encode 每次会把
+# CELT/SILK 工作区通过 alloca 放在调用者栈上（约 8-12KB）。8KB/16KB 实测会溢出并踩坏
+# 相邻堆块（表现为日志互斥量 xQueueSemaphoreTake 断言、IPC TCB 链表 0x68 崩溃）。
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=49152
+
+# 串口配网密码输入需要关闭回显：启用 termios 兼容层（tcgetattr/tcsetattr）
+CONFIG_VFS_SUPPORT_TERMIOS=y
+

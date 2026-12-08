@@ -1,0 +1,164 @@
+<view class="container">
+  <view wx:if="{{isReschedule}}" class="notice">
+    正在为订单 {{rescheduleOrderId}} 提交改约，仅修改预约时间，费用规则以服务端为准。
+  </view>
+
+  <view wx:if="{{!loadingElders && !elders.length && !isReschedule}}" class="card empty">
+    <view class="card__title">还没有绑定老人</view>
+    <view class="muted">代下单前需要先绑定老人信息，并可单独设置语音授权。</view>
+    <button class="btn btn--primary" bindtap="goBind">去绑定老人</button>
+  </view>
+
+  <block wx:if="{{isReschedule || elders.length}}">
+    <view wx:if="{{!isReschedule}}" class="card">
+      <view class="field">
+        <view class="field__label">为哪位老人下单</view>
+        <picker
+          range="{{elders}}"
+          range-key="name"
+          value="{{elderIndex}}"
+          bindchange="onElderChange"
+        >
+          <view class="picker-value">{{elderName || '请选择老人'}}</view>
+        </picker>
+      </view>
+
+      <view class="field">
+        <view class="field__label">服务类别</view>
+        <picker
+          range="{{categories}}"
+          value="{{categoryIndex}}"
+          bindchange="onCategoryChange"
+        >
+          <view class="picker-value">{{categories[categoryIndex]}}</view>
+        </picker>
+      </view>
+    </view>
+
+    <view class="card">
+      <view class="section__title">服务时间</view>
+
+      <view wx:if="{{!isReschedule}}" class="segment">
+        <view
+          class="segment__item {{scheduleType === 'IMMEDIATE' ? 'segment__item--active' : ''}}"
+          data-value="IMMEDIATE"
+          bindtap="onScheduleType"
+        >立即上门</view>
+        <view
+          class="segment__item {{scheduleType === 'SCHEDULED' ? 'segment__item--active' : ''}}"
+          data-value="SCHEDULED"
+          bindtap="onScheduleType"
+        >预约时间</view>
+      </view>
+
+      <view wx:if="{{scheduleType === 'SCHEDULED' || isReschedule}}" class="schedule">
+        <view class="field">
+          <view class="field__label">预约日期</view>
+          <picker mode="date" value="{{date}}" start="{{minDate}}" end="{{maxDate}}" bindchange="onDateChange">
+            <view class="picker-value">{{date}}</view>
+          </picker>
+          <view class="field__hint">可选范围为今天起 30 天内</view>
+        </view>
+
+        <view class="field">
+          <view class="field__label">预约时间</view>
+          <picker mode="time" value="{{time}}" bindchange="onTimeChange">
+            <view class="picker-value">{{time}}</view>
+          </picker>
+        </view>
+
+        <view class="field">
+          <view class="field__label">预计时长</view>
+          <picker range="{{durations}}" value="{{durationIndex}}" bindchange="onDurationChange">
+            <view class="picker-value">{{durations[durationIndex]}}</view>
+          </picker>
+          <view class="field__hint" wx:if="{{endTimeText}}">预计结束时间 {{endTimeText}}</view>
+        </view>
+
+        <view wx:if="{{!isReschedule}}" class="field">
+          <view class="field__label">预约服务费（元）</view>
+          <input
+            class="input"
+            type="digit"
+            value="{{appointmentFee}}"
+            bindinput="onFeeInput"
+            placeholder="0"
+          />
+          <view class="field__hint">
+            预约服务费默认为 0 元，最高 20 元，提交前会明示并计入订单金额（G-36）。
+          </view>
+        </view>
+      </view>
+
+      <view wx:if="{{scheduleType === 'IMMEDIATE' && !isReschedule}}" class="field">
+        <view class="field__label">预计时长</view>
+        <picker range="{{durations}}" value="{{durationIndex}}" bindchange="onDurationChange">
+          <view class="picker-value">{{durations[durationIndex]}}</view>
+        </picker>
+      </view>
+    </view>
+
+    <view wx:if="{{!isReschedule}}" class="card">
+      <view class="section__title">本次出价</view>
+      <view wx:if="{{quoteLoading}}" class="muted">正在获取参考价…</view>
+      <block wx:else>
+        <view class="price-summary">
+          <text class="price-summary__label">参考价</text>
+          <text class="price-summary__value">¥{{priceRefText}}</text>
+        </view>
+        <price-stepper
+          ref-price="{{priceRef}}"
+          value="{{bidValue}}"
+          bind:change="onBidChange"
+        />
+
+        <view wx:if="{{bidOutOfRange}}" class="field reason">
+          <view class="field__label">调价理由（必填）</view>
+          <textarea
+            class="textarea"
+            value="{{bidReason}}"
+            maxlength="100"
+            placeholder="超出参考价 ±5% 需说明原因，提交后将进入审核"
+            bindinput="onBidReasonInput"
+          />
+          <view class="field__hint reason__hint">
+            为什么需要理由：超出 ±5% 的价格会进入运营审核，便于保障老人与子女双方权益（G-21）。
+          </view>
+        </view>
+      </block>
+    </view>
+
+    <view wx:if="{{!isReschedule}}" class="card">
+      <view class="field">
+        <view class="field__label">备注（仅自己与服务端可见，接单人不可见）</view>
+        <textarea
+          class="textarea"
+          value="{{note}}"
+          maxlength="200"
+          placeholder="例如：老人听力不好，请大声沟通"
+          bindinput="onNoteInput"
+        />
+      </view>
+
+      <checkbox-group bindchange="onNotifyChange">
+        <label class="checkbox-row">
+          <checkbox value="yes" checked="{{notifiedElder}}" color="#1d4ed8" />
+          <view class="checkbox-row__text">
+            我已告知老人本次服务安排，老人知情并同意
+          </view>
+        </label>
+      </checkbox-group>
+      <view wx:if="{{!notifiedElder}}" class="field__hint">
+        未勾选时无法提交；服务人员上门前也会再次与老人确认。
+      </view>
+    </view>
+
+    <button
+      class="btn btn--primary"
+      disabled="{{submitting || (!isReschedule && !notifiedElder)}}"
+      bindtap="onSubmit"
+    >
+      {{submitting ? '提交中…' : (isReschedule ? '提交改约' : '提交并去支付')}}
+    </button>
+  </block>
+</view>

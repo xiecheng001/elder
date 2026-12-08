@@ -1,0 +1,8 @@
+.detail-category {
+  font-size: 40rpx;
+  font-weight: 700;
+}
+
+.detail-id {
+  margin-top: 8rpx;
+}

@@ -1,0 +1,15 @@
+{
+  "name": "@elder/contracts",
+  "version": "1.0.0",
+  "private": true,
+  "description": "三端契约唯一真源：设备事件 / 订单 API / 设备配置 schema 与代码生成",
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "generate": "node generate.mjs",
+    "lint": "node lint.mjs",
+    "check": "node lint.mjs"
+  }
+}

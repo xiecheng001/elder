@@ -1,0 +1,55 @@
+<view class="container">
+  <view wx:if="{{loading}}" class="card muted">订单加载中…</view>
+
+  <block wx:else>
+    <view class="card amount-card">
+      <view class="amount-card__label">应付金额</view>
+      <view class="amount-card__value">{{amountText}}</view>
+      <view class="amount-card__status">当前状态：{{statusText}}</view>
+    </view>
+
+    <view class="card">
+      <view class="row-between detail-row">
+        <text class="muted">服务参考价</text>
+        <text>{{priceRefText}}</text>
+      </view>
+      <view wx:if="{{scheduleType === 'SCHEDULED'}}" class="row-between detail-row">
+        <text class="muted">预约服务费（默认 0，最高 20）</text>
+        <text>{{feeText}}</text>
+      </view>
+      <view class="row-between detail-row">
+        <text class="muted">支付方</text>
+        <text>{{paidBy === 'ELDER' ? '老人自付' : '子女支付'}}</text>
+      </view>
+    </view>
+
+    <view wx:if="{{paidBy === 'ELDER'}}" class="notice">
+      本单由老人自付。请使用微信支付亲属卡：子女在微信「我 - 服务 - 钱包 - 亲属卡」为老人开通后，老人支付时选择亲属卡即可。
+      <view class="elder-tip" bindtap="onElderPayTip">查看亲属卡开通说明</view>
+    </view>
+
+    <button
+      wx:if="{{canPay}}"
+      class="btn btn--primary"
+      disabled="{{paying}}"
+      bindtap="onPay"
+    >
+      {{paying ? '支付处理中…' : '立即支付 ' + amountText}}
+    </button>
+
+    <button
+      wx:if="{{canPay && mockCallbackEnabled}}"
+      class="btn btn--ghost"
+      disabled="{{mocking}}"
+      bindtap="onMockPay"
+    >
+      {{mocking ? '模拟中…' : '无真机联调：模拟支付成功'}}
+    </button>
+
+    <view wx:if="{{!canPay}}" class="notice">
+      当前订单状态为「{{statusText}}」，无需重复支付。
+    </view>
+
+    <button class="btn btn--ghost" bindtap="onViewOrder">查看订单详情</button>
+  </block>
+</view>

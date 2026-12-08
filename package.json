@@ -1,0 +1,23 @@
+{
+  "name": "elder-call-platform",
+  "version": "0.1.0",
+  "private": true,
+  "description": "老年人一键呼叫与本地履约平台（server + firmware + miniprogram + apps/* + admin-web + shared contracts）",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "check:contracts": "node shared/contracts/lint.mjs",
+    "check:server": "npm --prefix server run typecheck && npm --prefix server test",
+    "check:miniprogram": "node miniprogram/scripts/check.mjs",
+    "check:firmware": "powershell -NoProfile -ExecutionPolicy Bypass -File firmware/scripts/test_native.ps1",
+    "comment:lint": "node scripts/comment-lint.mjs",
+    "e2e": "npm --prefix server run e2e",
+    "verify": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-all.ps1",
+    "dev:server": "npm --prefix server run dev",
+    "dev:child-app": "npm --prefix apps/child-app run dev",
+    "dev:provider-app": "npm --prefix apps/provider-app run dev",
+    "dev:admin-web": "npm --prefix admin-web run dev",
+    "build:apps": "npm --prefix apps/child-app run build && npm --prefix apps/provider-app run build && npm --prefix admin-web run build"
+  }
+}

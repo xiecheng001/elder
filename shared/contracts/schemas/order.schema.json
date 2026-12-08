@@ -1,0 +1,161 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "schemaVersion": 1,
+  "title": "Order",
+  "description": "订单 API 契约（C-10/C-11/C-12）。所有时间字段为 UTC epoch 毫秒（G-09）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "status",
+    "category",
+    "categoryConfidence",
+    "priceRef",
+    "priceFinal",
+    "paidBy",
+    "elderAuthorizedVoice",
+    "notifiedElder",
+    "scheduleType",
+    "scheduleStatus",
+    "reminderSent",
+    "appointmentFee"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "maxLength": 36,
+      "description": "订单唯一标识"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "PENDING_PAY",
+        "PENDING_ACCEPT",
+        "ACCEPTED",
+        "DEPARTED",
+        "ARRIVED",
+        "IN_SERVICE",
+        "PENDING_CONFIRM",
+        "COMPLETED",
+        "CANCELLED",
+        "EXCEPTION",
+        "DISPUTED"
+      ],
+      "description": "订单状态（G-20/C-11），合法迁移由 domain 状态机集中定义"
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "陪诊",
+        "代取药",
+        "代缴费",
+        "代取送",
+        "上门协助",
+        "陪同办事",
+        "其他"
+      ],
+      "description": "服务类别（C-10）"
+    },
+    "categoryConfidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "意图分类置信度，0-1；按 G-27 阈值分流"
+    },
+    "priceRef": {
+      "type": "number",
+      "minimum": 0,
+      "description": "参考价（>= 0），子女端出价仅可在 ±5% 内浮动（G-21）"
+    },
+    "priceFinal": {
+      "type": "number",
+      "minimum": 0,
+      "description": "最终价（>= 0），超出 ±5% 需理由并进审核（B-19/G-21）"
+    },
+    "paidBy": {
+      "type": "string",
+      "enum": [
+        "ELDER",
+        "CHILD",
+        "OTHER"
+      ],
+      "description": "支付方（C-10/G-31）"
+    },
+    "elderAuthorizedVoice": {
+      "type": "boolean",
+      "default": false,
+      "description": "老人是否单独授权子女查看语音；未授权时子女端过滤 audioRef/ASR（G-18）"
+    },
+    "notifiedElder": {
+      "type": "boolean",
+      "default": false,
+      "description": "代下单是否已告知老人，必须为 true 才能提交（G-22）"
+    },
+    "completionType": {
+      "type": "string",
+      "enum": [
+        "MEDICAL",
+        "ERRAND"
+      ],
+      "description": "完成类型（G-28），未完成时字段缺省"
+    },
+    "completionEvidence": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string",
+        "maxLength": 256
+      },
+      "description": "履约证据对象存储 key 列表，只存 key 不存二进制（B-20/G-28）"
+    },
+    "scheduleType": {
+      "type": "string",
+      "enum": [
+        "IMMEDIATE",
+        "SCHEDULED"
+      ],
+      "description": "立即单/预约单（C-12）"
+    },
+    "scheduledStartTime": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "预约开始时间，UTC epoch 毫秒；立即单为 null（G-09/C-12）"
+    },
+    "scheduledEndTime": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "预约结束时间，UTC epoch 毫秒；立即单为 null（G-09/C-12）"
+    },
+    "scheduleStatus": {
+      "type": "string",
+      "enum": [
+        "SCHEDULED",
+        "PENDING_ACCEPT",
+        "ACCEPTED",
+        "CANCELLED",
+        "EXPIRED"
+      ],
+      "description": "预约状态（C-12）"
+    },
+    "reminderSent": {
+      "type": "boolean",
+      "default": false,
+      "description": "执行前 24h/2h 提醒是否已发送（G-34）"
+    },
+    "appointmentFee": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 20,
+      "default": 0,
+      "description": "预约服务费，默认 0、上限 20，子女端需明示（G-36/M-18）"
+    }
+  }
+}

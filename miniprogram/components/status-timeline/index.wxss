@@ -1,0 +1,86 @@
+.timeline {
+  padding: 8rpx 0;
+}
+
+.timeline__pay-tip {
+  background: #fffbeb;
+  color: #92400e;
+  border-radius: 10rpx;
+  padding: 16rpx;
+  font-size: 26rpx;
+  margin-bottom: 20rpx;
+}
+
+.timeline__item {
+  display: flex;
+  align-items: stretch;
+}
+
+.timeline__rail {
+  width: 40rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.timeline__dot {
+  width: 20rpx;
+  height: 20rpx;
+  border-radius: 50%;
+  background: #d1d5db;
+  margin-top: 10rpx;
+}
+
+.timeline__line {
+  width: 4rpx;
+  flex: 1;
+  min-height: 44rpx;
+  background: #e5e7eb;
+}
+
+.timeline__content {
+  padding: 0 0 32rpx 16rpx;
+}
+
+.timeline__label {
+  font-size: 30rpx;
+  color: #9ca3af;
+}
+
+.timeline__time {
+  font-size: 24rpx;
+  color: #9ca3af;
+  margin-top: 4rpx;
+}
+
+.timeline__item--done .timeline__dot {
+  background: #16a34a;
+}
+
+.timeline__item--done .timeline__line {
+  background: #86efac;
+}
+
+.timeline__item--done .timeline__label {
+  color: #374151;
+}
+
+.timeline__item--current .timeline__dot {
+  background: #1d4ed8;
+  box-shadow: 0 0 0 6rpx #dbeafe;
+}
+
+.timeline__item--current .timeline__label {
+  color: #1d4ed8;
+  font-weight: 600;
+}
+
+.timeline__abnormal {
+  margin-top: 8rpx;
+  padding: 16rpx;
+  border-radius: 10rpx;
+  background: #fee2e2;
+  color: #b91c1c;
+  font-size: 28rpx;
+}

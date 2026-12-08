@@ -1,0 +1,6 @@
+{
+  "navigationBarTitleText": "订单履约",
+  "usingComponents": {
+    "evidence-uploader": "/components/evidence-uploader/index"
+  }
+}
