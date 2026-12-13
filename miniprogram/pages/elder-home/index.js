@@ -9,18 +9,18 @@
  */
 import { ensureRole, ROLE } from '../../utils/auth.js';
 import { listElderOrders } from '../../services/elder.js';
-import { statusLabel, formatPrice, formatTime } from '../../utils/format.js';
+import { statusLabel, formatTime } from '../../utils/format.js';
 
 function decorate(order) {
   const status = order.status || '';
   return {
     id: order.id,
     category: order.category,
+    serviceTask: order.serviceTask || '',
     status,
     statusText: statusLabel(status),
     statusBig: status === 'IN_SERVICE' || status === 'DEPARTED' || status === 'ARRIVED',
     statusDone: status === 'COMPLETED',
-    priceText: formatPrice(order.priceFinal),
     timeText:
       order.scheduleType === 'SCHEDULED' && order.scheduledStartTime
         ? '预约 ' + formatTime(order.scheduledStartTime)

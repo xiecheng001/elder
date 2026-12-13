@@ -12,20 +12,32 @@
 import { ensureRole, ROLE } from '../../utils/auth.js';
 import { listProviderOrders, acceptOrder } from '../../services/order.js';
 import { statusLabel, statusTone, formatPrice, formatTime } from '../../utils/format.js';
-import { reportCurrentLocation } from '../../utils/location.js';
+import { reportCurrentLocation, tryGetFuzzyLocation } from '../../utils/location.js';
+
+const REGION_OPTIONS = [
+  '四川省-成都市-武侯区',
+  '四川省-成都市-锦江区',
+  '四川省-成都市-青羊区',
+  '四川省-成都市-成华区',
+  '四川省-成都市-金牛区',
+  '北京市-北京市-朝阳区',
+];
 
 function decorate(order) {
   const tone = statusTone(order.status);
   return {
     id: order.id,
     category: order.category,
+    serviceTask: order.serviceTask || '',
     status: order.status,
     statusText: statusLabel(order.status),
     statusClass: tone === 'danger' ? 'tag--danger' : tone === 'ok' ? 'tag--ok' : tone === 'warn' ? 'tag--warn' : '',
     createdText: order.createdAt ? formatTime(order.createdAt) : '',
-    regionAddress: order.regionAddress || '',
+    region: order.region || '',
+    address: order.address || order.region || order.regionAddress || '',
+    regionAddress: order.regionAddress || order.region || '',
     priceText: formatPrice(order.priceFinal),
-    providerDisplayName: order.providerDisplayName || '',
+    providerDisplayName: order.providerDisplayName || order.displayName || '',
     canAccept: order.status === 'PENDING_ACCEPT',
   };
 }
@@ -35,15 +47,66 @@ Page({
     loading: true,
     list: [],
     locating: false,
+    regions: REGION_OPTIONS,
+    regionIndex: 0,
+    selectedRegion: REGION_OPTIONS[0],
+    city: '成都市',
+    located: false,
   },
 
   onLoad() {
-    ensureRole(ROLE.PROVIDER);
+    if (!ensureRole(ROLE.PROVIDER)) return;
+    const saved = wx.getStorageSync('provider_region') || REGION_OPTIONS[0];
+    const index = Math.max(0, REGION_OPTIONS.indexOf(saved));
+    const region = REGION_OPTIONS[index];
+    const parts = region.split('-');
+    const city = (parts[1] || '成都市') + (parts[2] || '');
+    this.setData({ selectedRegion: region, regionIndex: index, city });
+    this.tryLocate();
   },
 
   onShow() {
     if (!ensureRole(ROLE.PROVIDER)) return;
     this.loadOrders();
+  },
+
+  async tryLocate() {
+    const point = await tryGetFuzzyLocation();
+    if (point) {
+      this.setData({ located: true });
+    }
+  },
+
+  onRegionChange(e) {
+    const index = Number(e.detail.value);
+    const region = REGION_OPTIONS[index] || REGION_OPTIONS[0];
+    const parts = region.split('-');
+    const city = (parts[1] || '成都市') + (parts[2] || '');
+    wx.setStorageSync('provider_region', region);
+    wx.setStorageSync('provider_city', city);
+    this.setData({ regionIndex: index, selectedRegion: region, city });
+    this.loadOrders();
+  },
+
+  onOpenMap(e) {
+    const dataset = e.currentTarget.dataset || {};
+    const address = dataset.address || '';
+    if (!address) return;
+    if (dataset.latitude && dataset.longitude) {
+      wx.openLocation({
+        latitude: Number(dataset.latitude),
+        longitude: Number(dataset.longitude),
+        name: '服务地点',
+        address,
+        scale: 16,
+      });
+      return;
+    }
+    // 无经纬度兜底：复制地址，用户可粘贴到地图 App
+    wx.setClipboardData({
+      data: address,
+      success: () => wx.showToast({ title: '地址已复制，请在地图App中粘贴', icon: 'none' }),
+    });
   },
 
   onPullDownRefresh() {
@@ -54,7 +117,7 @@ Page({
     this.setData({ loading: true });
     try {
       // toProviderViews 已在服务层完成白名单裁剪。
-      const list = await listProviderOrders({});
+      const list = await listProviderOrders({ city: this.data.city });
       const source = (list && list.items) || list || [];
       this.setData({ list: source.map(decorate), loading: false });
     } catch (err) {

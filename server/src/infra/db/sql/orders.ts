@@ -15,6 +15,7 @@ export const ORDER_COLUMNS = `
   status,
   category,
   category_confidence AS "categoryConfidence",
+  service_task AS "serviceTask",
   price_ref AS "priceRef",
   price_final AS "priceFinal",
   price_reason AS "priceReason",
@@ -25,6 +26,7 @@ export const ORDER_COLUMNS = `
   notified_by AS "notifiedBy",
   completion_type AS "completionType",
   completion_evidence AS "completionEvidence",
+  completion_note AS "completionNote",
   schedule_type AS "scheduleType",
   scheduled_start_time AS "scheduledStartTime",
   scheduled_end_time AS "scheduledEndTime",
@@ -55,7 +57,9 @@ export const ORDER_COLUMNS = `
   completed_at AS "completedAt",
   cancelled_at AS "cancelledAt",
   settlement_frozen AS "settlementFrozen",
-  dispute_deadline_at AS "disputeDeadlineAt"
+  dispute_deadline_at AS "disputeDeadlineAt",
+  risk_level AS "riskLevel",
+  elder_device_id AS "elderDeviceId"
 `;
 
 /** INSERT 列顺序必须与 PgOrderRepository.toInsertValues 完全一致。 */
@@ -68,6 +72,7 @@ export const ORDER_INSERT_COLUMNS = [
   'status',
   'category',
   'category_confidence',
+  'service_task',
   'price_ref',
   'price_final',
   'price_reason',
@@ -78,6 +83,7 @@ export const ORDER_INSERT_COLUMNS = [
   'notified_by',
   'completion_type',
   'completion_evidence',
+  'completion_note',
   'schedule_type',
   'scheduled_start_time',
   'scheduled_end_time',
@@ -109,6 +115,8 @@ export const ORDER_INSERT_COLUMNS = [
   'cancelled_at',
   'settlement_frozen',
   'dispute_deadline_at',
+  'risk_level',
+  'elder_device_id',
 ] as const;
 
 const INSERT_PLACEHOLDERS = ORDER_INSERT_COLUMNS.map((_, index) => `$${index + 1}`).join(', ');
@@ -144,6 +152,17 @@ export const SQL_LIST_ORDERS_BY_PROVIDER = `
   ORDER BY created_at DESC
 `;
 
+/** 接单人区域派单：只返回地址包含所选城市/区域关键字的已指派订单。 */
+export const SQL_LIST_ORDERS_BY_PROVIDER_CITY = `
+  SELECT ${ORDER_COLUMNS} FROM orders
+  WHERE provider_id = $1
+    AND (
+      address_region ILIKE '%' || $2 || '%'
+      OR address_full ILIKE '%' || $2 || '%'
+    )
+  ORDER BY created_at DESC
+`;
+
 export const SQL_LIST_ALL_ORDERS = `
   SELECT ${ORDER_COLUMNS} FROM orders
   ORDER BY created_at DESC
@@ -176,6 +195,30 @@ export const SQL_PENDING_ACCEPT_ORDERS = `
   WHERE status = 'PENDING_ACCEPT'
   ORDER BY created_at ASC
   LIMIT $1
+`;
+
+/**
+ * 异常履约预警：已接单但超过阈值仍处于 ACCEPTED（即尚未 DEPARTED）。
+ */
+export const SQL_ABNORMAL_ACCEPTED_ORDERS = `
+  SELECT ${ORDER_COLUMNS} FROM orders
+  WHERE status = 'ACCEPTED'
+    AND accepted_at IS NOT NULL
+    AND accepted_at <= $1
+  ORDER BY accepted_at ASC
+  LIMIT $2
+`;
+
+/** 接单人区域抢单池：按城市/区域关键字过滤待接单订单。 */
+export const SQL_PENDING_ACCEPT_ORDERS_CITY = `
+  SELECT ${ORDER_COLUMNS} FROM orders
+  WHERE status = 'PENDING_ACCEPT'
+    AND (
+      address_region ILIKE '%' || $1 || '%'
+      OR address_full ILIKE '%' || $1 || '%'
+    )
+  ORDER BY created_at ASC
+  LIMIT $2
 `;
 
 /**

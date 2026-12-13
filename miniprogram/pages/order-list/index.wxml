@@ -37,6 +37,8 @@
       </view>
     </view>
 
+    <view class="order-card__task" wx:if="{{item.serviceTask}}">{{item.serviceTask}}</view>
+
     <view class="order-card__meta">
       <text class="muted">订单号 {{item.id}}</text>
     </view>

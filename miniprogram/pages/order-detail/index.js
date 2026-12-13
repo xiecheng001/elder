@@ -148,6 +148,7 @@ Page({
     const view = {
       id: order.id,
       category: order.category,
+      serviceTask: order.serviceTask || '',
       status,
       statusText: statusLabel(status),
       statusTone: tone,
@@ -161,8 +162,8 @@ Page({
         : '立即上门',
       reminderText: scheduled ? (order.reminderSent ? '已发送（24h / 2h）' : '待发送') : '',
       scheduleStatusText: scheduled ? order.scheduleStatus : '',
-      addressText: order.regionAddress || '',
-      providerText: order.providerDisplayName || '',
+      addressText: order.address || order.region || order.regionAddress || '',
+      providerText: order.providerDisplayName || order.displayName || '',
       paidByText: paidByLabel(order.paidBy),
       completionText: completionTypeLabel(order.completionType),
       elderAuthorizedVoice: !!order.elderAuthorizedVoice,
@@ -373,6 +374,26 @@ Page({
 
   onGoPay() {
     wx.redirectTo({ url: '/pages/pay/index?orderId=' + encodeURIComponent(this.data.id) });
+  },
+
+  onOpenMap(e) {
+    const dataset = e.currentTarget.dataset || {};
+    const address = dataset.address || '';
+    if (!address) return;
+    if (dataset.latitude && dataset.longitude) {
+      wx.openLocation({
+        latitude: Number(dataset.latitude),
+        longitude: Number(dataset.longitude),
+        name: '服务地点',
+        address,
+        scale: 16,
+      });
+      return;
+    }
+    wx.setClipboardData({
+      data: address,
+      success: () => wx.showToast({ title: '地址已复制，请在地图App中粘贴', icon: 'none' }),
+    });
   },
 
   onPreviewEvidence(e) {

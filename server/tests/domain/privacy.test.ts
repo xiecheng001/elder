@@ -12,6 +12,7 @@ function baseOrder(overrides: Partial<OrderRecord> = {}): OrderRecord {
     status: 'PENDING_ACCEPT',
     category: '陪诊',
     categoryConfidence: 0.9,
+    serviceTask: null,
     priceRef: 100,
     priceFinal: 100,
     priceReason: null,
@@ -22,6 +23,7 @@ function baseOrder(overrides: Partial<OrderRecord> = {}): OrderRecord {
     notifiedBy: 'child_1',
     completionType: null,
     completionEvidence: null,
+    completionNote: null,
     scheduleType: 'IMMEDIATE',
     scheduledStartTime: null,
     scheduledEndTime: null,
@@ -82,11 +84,11 @@ describe('隐私过滤与地址分级（G-18/G-19/B-23）', () => {
     expect(view.id).toBe('ord_1');
   });
 
-  it('接单前服务方仅区域级地址', () => {
+  it('接单前服务方仅可见脱敏地址', () => {
     const order = baseOrder();
-    expect(gradedAddress(order)).toBe('上海市浦东新区');
+    expect(gradedAddress(order)).toBe('上海市浦东新区世纪大道**号');
     const view = filterOrderForActor(order, 'PROVIDER');
-    expect(view.address).toBe('上海市浦东新区');
+    expect(view.address).toBe('上海市浦东新区世纪大道**号');
   });
 
   it('接单后服务方可见完整地址', () => {

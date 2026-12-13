@@ -8,7 +8,7 @@
 
   <view wx:elif="{{!list.length}}" class="card">
     <view class="elder__empty">暂无进行中的服务</view>
-    <view class="muted">如需要帮助，可按压手环联系家人；子女会代为安排服务。</view>
+    <view class="elder__hint">如需要帮助，可按压手环联系家人；子女会代为安排服务。</view>
   </view>
 
   <view
@@ -20,8 +20,8 @@
   >
     <view class="elder-card__status">{{item.statusText}}</view>
     <view class="elder-card__category">{{item.category}}</view>
+    <view wx:if="{{item.serviceTask}}" class="elder-card__task">{{item.serviceTask}}</view>
     <view class="elder-card__time">{{item.timeText}}</view>
-    <view class="elder-card__price">{{item.priceText}}</view>
   </view>
 
   <button class="btn btn--ghost elder__refresh" bindtap="onRefresh">刷新状态</button>

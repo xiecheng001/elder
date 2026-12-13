@@ -16,6 +16,8 @@ import type {
   PaymentStore,
   ProviderDirectory,
   ProviderSummary,
+  ReviewRecord,
+  ReviewStore,
   VirtualNumberSummary,
 } from '../../src/domain/ports';
 import { AutoOrderService } from '../../src/domain/services/autoOrderService';
@@ -39,6 +41,7 @@ function cloneOrder(order: OrderRecord): OrderRecord {
   return {
     ...order,
     completionEvidence: order.completionEvidence ? [...order.completionEvidence] : null,
+    completionNote: order.completionNote ?? null,
   };
 }
 
@@ -218,6 +221,19 @@ export class InMemoryOrderStore implements OrderStore {
       (order) =>
         order.status === 'PENDING_ACCEPT' && this.enteredPendingAcceptAt(order.id) <= cutoff,
     ).length;
+  }
+
+  async listAbnormalAcceptedBefore(cutoff: number, limit: number): Promise<OrderRecord[]> {
+    return [...this.data.values()]
+      .filter(
+        (order) =>
+          order.status === 'ACCEPTED' &&
+          order.acceptedAt !== null &&
+          order.acceptedAt <= cutoff,
+      )
+      .sort((a, b) => (a.acceptedAt ?? 0) - (b.acceptedAt ?? 0))
+      .slice(0, limit)
+      .map(cloneOrder);
   }
 
   async listByCategoryConfidenceBelow(
@@ -482,6 +498,20 @@ export class InMemoryProviderDirectory implements ProviderDirectory {
   }
 }
 
+/** 内存评价仓储：一单一评，供接口测试使用。 */
+export class InMemoryReviewStore implements ReviewStore {
+  private readonly data = new Map<string, ReviewRecord>();
+
+  async findByOrderId(orderId: string): Promise<ReviewRecord | null> {
+    return this.data.get(orderId) ?? null;
+  }
+
+  async insert(review: ReviewRecord): Promise<ReviewRecord> {
+    this.data.set(review.orderId, { ...review, tags: [...review.tags] });
+    return { ...review, tags: [...review.tags] };
+  }
+}
+
 export interface InMemoryPlatform {
   appDeps: AppDependencies;
   orderService: OrderService;
@@ -507,6 +537,7 @@ export function createInMemoryPlatform(
   const deviceBindings = new InMemoryDeviceBindingStore();
   const ops = new InMemoryOpsStore();
   const payments = new InMemoryPaymentStore();
+  const reviews = new InMemoryReviewStore();
   const providers = new InMemoryProviderDirectory();
   const oss = new MockOssAdapter();
   const virtualNumbers = new MockVirtualNumberAdapter();
@@ -520,6 +551,7 @@ export function createInMemoryPlatform(
     providers,
     ops,
     payments,
+    reviews,
     oss,
     payment,
     virtualNumbers,

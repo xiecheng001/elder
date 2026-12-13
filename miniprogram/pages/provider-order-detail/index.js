@@ -47,14 +47,17 @@ Page({
         view: {
           id: order.id,
           category: order.category,
+          serviceTask: order.serviceTask || '',
           status: order.status,
           statusText: statusLabel(order.status),
           statusClass:
             tone === 'danger' ? 'tag--danger' : tone === 'ok' ? 'tag--ok' : tone === 'warn' ? 'tag--warn' : '',
           createdText: order.createdAt ? formatTime(order.createdAt) : '',
-          regionAddress: order.regionAddress || '',
+          region: order.region || '',
+          address: order.address || order.region || '',
+          regionAddress: order.address || order.region || order.regionAddress || '',
           priceText: formatPrice(order.priceFinal),
-          providerDisplayName: order.providerDisplayName || '',
+          providerDisplayName: order.providerDisplayName || order.displayName || '',
         },
         // 分类型留证：陪诊类与跑腿类要求的证据不同（G-28）。
         completionType: order.category === '陪诊' ? 'MEDICAL' : 'ERRAND',
@@ -90,6 +93,26 @@ Page({
 
   onEvidenceChange() {
     wx.showToast({ title: '证据已上传', icon: 'none' });
+  },
+
+  onOpenMap(e) {
+    const dataset = e.currentTarget.dataset || {};
+    const address = dataset.address || '';
+    if (!address) return;
+    if (dataset.latitude && dataset.longitude) {
+      wx.openLocation({
+        latitude: Number(dataset.latitude),
+        longitude: Number(dataset.longitude),
+        name: '服务地点',
+        address,
+        scale: 16,
+      });
+      return;
+    }
+    wx.setClipboardData({
+      data: address,
+      success: () => wx.showToast({ title: '地址已复制，请在地图App中粘贴', icon: 'none' }),
+    });
   },
 
   onSwitchRole() {

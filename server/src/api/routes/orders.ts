@@ -11,17 +11,21 @@ import type { PaymentPlatform } from '../../domain/ports';
 import type { CompleteOrderCommand, CreateOrderCommand, OrderService } from '../../domain/services/orderService';
 import { asyncHandler, authRequired, getValidatedQuery, requireRole, validateBody, validateQuery } from '../middleware';
 import {
+  arriveSchema,
   assignOrderSchema,
+  cancelByProviderSchema,
   cancelOrderSchema,
   completeOrderSchema,
   confirmEvidenceSchema,
   createOrderSchema,
   disputeSchema,
+  forceCancelSchema,
   listOrdersSchema,
   locationSchema,
   prepaySchema,
   presignEvidenceSchema,
   resolveDisputeSchema,
+  reviewSchema,
   updateCategorySchema,
 } from '../schemas';
 
@@ -81,9 +85,14 @@ export function createOrdersRouter(orders: OrderService): Router {
     asyncHandler(async (req, res) => {
       const body = req.body as Record<string, unknown>;
       const command: CreateOrderCommand = {
-        elderId: String(body.elderId),
+        // 为自己下单时前端可以不传 elderId，由服务层回填当前用户
+        elderId:
+          body.elderId === undefined || body.elderId === null
+            ? undefined
+            : String(body.elderId),
         category: asCategory(String(body.category)),
         categoryConfidence: Number(body.categoryConfidence ?? 1),
+        serviceTask: body.serviceTask === undefined ? undefined : String(body.serviceTask),
         estimatedMinutes: Number(body.estimatedMinutes),
         difficulty: Number(body.difficulty ?? 1),
         distanceKm: Number(body.distanceKm ?? 0),
@@ -125,6 +134,7 @@ export function createOrdersRouter(orders: OrderService): Router {
         status?: OrderStatus;
         timeout?: 'true' | 'false';
         asrConfidence?: string;
+        city?: string;
         page: number;
         pageSize: number;
       }>(req);
@@ -142,7 +152,7 @@ export function createOrdersRouter(orders: OrderService): Router {
         );
         return;
       }
-      const items = await orders.listOrders(actorOf(req), query.role);
+      const items = await orders.listOrders(actorOf(req), query.role, query.city);
       res.json({ items });
     }),
   );
@@ -175,10 +185,42 @@ export function createOrdersRouter(orders: OrderService): Router {
     }),
   );
 
+  /**
+   * 异常预警看板：已接单超过 30 分钟仍未出发。
+   * 必须声明在 /:id 之前，避免被动态路由吞掉。
+   */
+  router.get(
+    '/abnormal',
+    requireRole('OPS'),
+    asyncHandler(async (req, res) => {
+      res.json({ items: await orders.listAbnormalOrders(actorOf(req)) });
+    }),
+  );
+
   router.get(
     '/:id',
     asyncHandler(async (req, res) => {
       res.json(await orders.getOrder(actorOf(req), req.params.id));
+    }),
+  );
+
+  /** 运营提醒异常订单接单人尽快出发。 */
+  router.post(
+    '/:id/remind-provider',
+    requireRole('OPS'),
+    asyncHandler(async (req, res) => {
+      res.json(await orders.remindProvider(actorOf(req), req.params.id));
+    }),
+  );
+
+  /** 运营强制取消异常订单。 */
+  router.post(
+    '/:id/force-cancel',
+    requireRole('OPS'),
+    validateBody(forceCancelSchema),
+    asyncHandler(async (req, res) => {
+      const body = req.body as { reason?: string };
+      res.json(await orders.forceCancelAbnormal(actorOf(req), req.params.id, body.reason));
     }),
   );
 
@@ -188,6 +230,31 @@ export function createOrdersRouter(orders: OrderService): Router {
     asyncHandler(async (req, res) => {
       const body = req.body as { reason?: string };
       res.json(await orders.cancelOrder(actorOf(req), req.params.id, body.reason));
+    }),
+  );
+
+  /**
+   * 接单人无责拒单：5 分钟内可回滚订单到抢单池。
+   * @rule V2 双向取消
+   */
+  router.post(
+    '/:id/cancel-by-provider',
+    requireRole('PROVIDER'),
+    validateBody(cancelByProviderSchema),
+    asyncHandler(async (req, res) => {
+      const body = req.body as { reason: string };
+      res.json(await orders.cancelByProvider(actorOf(req), req.params.id, body.reason));
+    }),
+  );
+
+  /** 子女评价：订单完成后一单一评。 */
+  router.post(
+    '/:id/review',
+    requireRole('CHILD'),
+    validateBody(reviewSchema),
+    asyncHandler(async (req, res) => {
+      const body = req.body as { rating: number; tags?: string[]; content?: string };
+      res.status(201).json(await orders.reviewOrder(actorOf(req), req.params.id, body));
     }),
   );
 
@@ -217,8 +284,31 @@ export function createOrdersRouter(orders: OrderService): Router {
 
   router.post(
     '/:id/arrive',
+    // 到达必须同时满足：GPS 坐标 + BLE 物理在场；可选基站信息参与多源交叉验证
+    validateBody(arriveSchema),
     asyncHandler(async (req, res) => {
-      res.json(await orders.arriveOrder(actorOf(req), req.params.id));
+      const body = req.body as {
+        lat: number;
+        lng: number;
+        bleVerified: boolean;
+        bleRssi: number;
+        networkCellInfo?: {
+          mcc?: string | number;
+          mnc?: string | number;
+          lac?: string | number;
+          cid?: string | number;
+          city?: string;
+        };
+      };
+      res.json(
+        await orders.arriveOrder(actorOf(req), req.params.id, {
+          lat: body.lat,
+          lng: body.lng,
+          bleVerified: body.bleVerified,
+          bleRssi: body.bleRssi,
+          networkCellInfo: body.networkCellInfo,
+        }),
+      );
     }),
   );
 
@@ -231,6 +321,8 @@ export function createOrdersRouter(orders: OrderService): Router {
 
   router.post(
     '/:id/complete',
+    // 完成服务只能由接单人发起，子女/老人/OPS 不可越权流转
+    requireRole('PROVIDER'),
     validateBody(completeOrderSchema),
     asyncHandler(async (req, res) => {
       const body = req.body as Record<string, unknown>;
@@ -245,6 +337,9 @@ export function createOrdersRouter(orders: OrderService): Router {
         itemPhoto: body.itemPhoto === undefined ? undefined : String(body.itemPhoto),
         completionPhoto:
           body.completionPhoto === undefined ? undefined : String(body.completionPhoto),
+        completionEvidence: Array.isArray(body.completionEvidence)
+          ? body.completionEvidence.map((item) => String(item))
+          : undefined,
       };
       res.json(await orders.completeOrder(actorOf(req), req.params.id, command));
     }),
@@ -279,8 +374,8 @@ export function createOrdersRouter(orders: OrderService): Router {
 
   router.post(
     '/:id/evidence/presign',
-    // Rule B-20: 履约证据可由接单人、绑定子女（陪诊资料）或运营上传；其他人只读
-    requireRole('CHILD', 'PROVIDER', 'OPS'),
+    // 履约证据只能由接单人上传；子女端只读
+    requireRole('PROVIDER'),
     validateBody(presignEvidenceSchema),
     asyncHandler(async (req, res) => {
       const body = req.body as {
@@ -294,8 +389,8 @@ export function createOrdersRouter(orders: OrderService): Router {
 
   router.post(
     '/:id/evidence',
-    // Rule B-20: 确认证据同样限制写入角色，避免仅靠 objectKey 伪造
-    requireRole('CHILD', 'PROVIDER', 'OPS'),
+    // 确认证据同样只允许接单人，避免仅靠 objectKey 伪造
+    requireRole('PROVIDER'),
     validateBody(confirmEvidenceSchema),
     asyncHandler(async (req, res) => {
       const body = req.body as {

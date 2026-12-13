@@ -49,7 +49,7 @@ export interface OrderStore {
   appendEvent(orderId: string, status: OrderStatus, actor: string, reason?: string): Promise<void>;
   listByElderIds(elderIds: string[]): Promise<OrderRecord[]>;
   listByElder(elderId: string): Promise<OrderRecord[]>;
-  listByProvider(providerId: string): Promise<OrderRecord[]>;
+  listByProvider(providerId: string, city?: string): Promise<OrderRecord[]>;
   listAll(limit?: number): Promise<OrderRecord[]>;
   update(id: string, mutation: OrderMutation): Promise<OrderRecord>;
   transition(
@@ -61,7 +61,7 @@ export interface OrderStore {
   ): Promise<OrderRecord>;
   setElderVoiceAuthorization(elderId: string, authorized: boolean): Promise<number>;
   listDueScheduled(now: number, leadMs: number): Promise<OrderRecord[]>;
-  listPendingAccept(limit?: number): Promise<OrderRecord[]>;
+  listPendingAccept(limit?: number, city?: string): Promise<OrderRecord[]>;
   listPendingConfirmErrand(limit?: number): Promise<OrderRecord[]>;
   /** 超时待接单：进入 PENDING_ACCEPT 时间早于 cutoff（B-11） */
   listPendingAcceptBefore(
@@ -70,6 +70,8 @@ export interface OrderStore {
     offset: number,
   ): Promise<PendingAcceptOrder[]>;
   countPendingAcceptBefore(cutoff: number): Promise<number>;
+  /** 异常履约：已接单但超过 30 分钟仍未出发的订单 */
+  listAbnormalAcceptedBefore(cutoff: number, limit: number): Promise<OrderRecord[]>;
   /** ASR 低置信度：category_confidence 严格小于 threshold（G-27） */
   listByCategoryConfidenceBelow(
     threshold: number,
@@ -167,6 +169,23 @@ export interface PaymentStore {
   ): Promise<unknown>;
   findVirtualNumber(orderId: string): Promise<VirtualNumberSummary | null>;
   releaseVirtualNumber(orderId: string): Promise<boolean>;
+}
+
+/** 订单评价记录：一单一评，用于接单人服务质量统计。 */
+export interface ReviewRecord {
+  id: string;
+  orderId: string;
+  providerId: string | null;
+  childId: string | null;
+  rating: number;
+  tags: string[];
+  content: string | null;
+  createdAt: number;
+}
+
+export interface ReviewStore {
+  findByOrderId(orderId: string): Promise<ReviewRecord | null>;
+  insert(review: ReviewRecord): Promise<ReviewRecord>;
 }
 
 export interface OssPort {

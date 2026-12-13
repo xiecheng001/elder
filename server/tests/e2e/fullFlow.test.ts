@@ -146,7 +146,8 @@ describe('全链路 e2e：设备事件到订单完成', () => {
 
     const arriveRes = await request(app)
       .post(`/api/v1/orders/${orderId}/arrive`)
-      .set(headers('PROVIDER', PROVIDER_ID));
+      .set(headers('PROVIDER', PROVIDER_ID))
+      .send({ lat: 31.2304, lng: 104.0665, bleVerified: true, bleRssi: -55 });
     expect(arriveRes.status).toBe(200);
     expect(arriveRes.body.status).toBe('ARRIVED');
     expectProviderVoiceHidden(arriveRes.body);

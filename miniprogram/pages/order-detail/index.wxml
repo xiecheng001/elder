@@ -12,6 +12,7 @@
         <view class="tag {{view.statusClass}}">{{view.statusText}}</view>
       </view>
       <view class="muted detail-id">订单号 {{view.id}}</view>
+      <view wx:if="{{view.serviceTask}}" class="detail-task">{{view.serviceTask}}</view>
       <view wx:if="{{view.createdText}}" class="muted detail-id">创建时间 {{view.createdText}}</view>
       <view wx:if="{{view.providerText}}" class="muted detail-id">服务人员 {{view.providerText}}</view>
     </view>
@@ -77,8 +78,14 @@
         <text>{{view.paidByText}}</text>
       </view>
       <view wx:if="{{view.addressText}}" class="row-between detail-row">
-        <text class="muted">服务区域</text>
-        <text>{{view.addressText}}</text>
+        <text class="muted">服务地址</text>
+        <text
+          class="detail-address-link"
+          data-address="{{view.addressText}}"
+          data-latitude="{{view.latitude}}"
+          data-longitude="{{view.longitude}}"
+          catchtap="onOpenMap"
+        >{{view.addressText}} ›</text>
       </view>
     </view>
 

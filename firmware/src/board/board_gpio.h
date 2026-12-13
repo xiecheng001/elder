@@ -22,14 +22,18 @@
  *   vcc/gnd、bclk(=sck)、lrclk(=ws)、sd（麦克风数据 -> MCU）、din（MCU -> 功放数据）。
  * I2S 分时复用：TX（din，功放）与 RX（sd，麦克风）共用 BCLK/WS 但不同时存在，
  * 由 i2s_audio.c 在同一控制器上按方向创建，且始终为 master（避免 TX 被降为 slave）。
- * 无独立功放 shutdown 脚。
+ * MAX98357 的 SD_MODE 为高有效使能脚，需单独接一个空闲 GPIO。
  */
 #define BOARD_I2S_BCLK_GPIO GPIO_NUM_1
 #define BOARD_I2S_WS_GPIO GPIO_NUM_2
 #define BOARD_I2S_SPK_DOUT_GPIO GPIO_NUM_3 /**< MCU -> 板 din（I2S TX，功放） */
 #define BOARD_I2S_MIC_DIN_GPIO GPIO_NUM_4  /**< 板 sd -> MCU（I2S RX，麦克风） */
-/** 一体化音频板无 shutdown 控制脚：置 -1 表示不控（上电即用）。 */
-#define BOARD_SPK_SD_GPIO (-1)
+/**
+ * MAX98357 SD_MODE / SD 使能脚（高有效）。
+ * 注意：GPIO4 已分配给麦克风 DIN，不能复用；这里使用 XIAO D8 / GPIO7。
+ * 实际接线请按硬件调整此宏（-1 表示不控）。
+ */
+#define BOARD_SPK_SD_GPIO GPIO_NUM_7
 
 /* ---------------- 4G 模组（Air780E Cat.1，UART AT） ---------------- */
 /** XIAO TX -> 模组 rxd */
@@ -37,7 +41,7 @@
 /** XIAO RX <- 模组 txd */
 #define BOARD_MODEM_UART_RX_GPIO GPIO_NUM_6
 /**
- * PWRKEY（高脉冲开机，Air780E 典型 1.5s）。
+ * PWRKEY（低脉冲开机，Air780E 典型 1.5s；空闲保持高）。
  * 注意：GPIO43 同时是 UART0 TXD（IDF 控制台默认脚），烧录/看日志若走 UART0
  * 会与本脚冲突；本项目通过 USB-Serial-JTAG 查看日志，故可复用。
  */
@@ -67,7 +71,7 @@ bool board_button_pressed(void);
 /** MAX98357 SD 使能（高有效） */
 void board_speaker_enable(bool on);
 
-/** 4G 模组 PWRKEY 控制（高脉冲开机，空闲保持低） */
+/** 4G 模组 PWRKEY 控制（低脉冲开机，空闲保持高） */
 void board_modem_power_enable(bool on);
 
 /** 4G 模组复位（低有效，内部拉低 200ms 再拉高） */

@@ -13,10 +13,18 @@ import { request } from '../utils/request.js';
 export const PROVIDER_FIELD_WHITELIST = [
   'id',
   'category',
+  'serviceTask',
   'status',
   'createdAt',
+  'region',
+  'address',
   'regionAddress',
+  'priceRef',
   'priceFinal',
+  'estimatedMinutes',
+  'scheduleType',
+  'scheduledStartTime',
+  'displayName',
   'providerDisplayName',
 ];
 

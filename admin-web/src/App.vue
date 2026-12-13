@@ -10,6 +10,7 @@ const router = useRouter();
 const TITLES: Record<string, string> = {
   dashboard: '数据总览',
   orders: '全量订单',
+  abnormal: '异常预警',
   dispatch: '人工派单',
   'asr-review': '语音复核',
 };
@@ -30,6 +31,7 @@ const isLogin = () => route.name === 'login';
       <div class="brand">一键呼叫 · 运营后台</div>
       <router-link to="/dashboard">数据总览</router-link>
       <router-link to="/orders">全量订单</router-link>
+      <router-link to="/abnormal">异常预警</router-link>
       <router-link to="/dispatch">人工派单</router-link>
       <router-link to="/asr-review">语音复核</router-link>
       <div class="spacer" />

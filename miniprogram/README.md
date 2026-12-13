@@ -1,137 +1,184 @@
-# 小程序端（微信原生）
+# 微信小程序（miniprogram）— 开发者详细设计
 
-老人一键呼叫与本地履约平台的微信小程序端，原生 WXML/WXSS/JS，无 npm 依赖，无 Taro/uni-app。
+微信原生小程序（WXML/WXSS/JS），单包承载 **子女 / 老人 / 接单人** 三种角色。
 
-## 目录
-
-```
+```text
 miniprogram/
-├─ app.js / app.json / app.wxss
-├─ project.config.json / sitemap.json
-├─ pages/
-│  ├─ role/                 角色选择与切换（子女 / 老人 / 接单人）
-│  ├─ bind/                 绑定老人
-│  ├─ voice-auth/           独立语音授权（默认关闭）
-│  ├─ order-create/         子女代下单（告知勾选 / 立即-预约 / ±5% 出价）
-│  ├─ order-list/           子女端订单列表
-│  ├─ order-detail/         订单详情（时间线 / 预约倒计时 / 留证 / 确认异议）
-│  ├─ pay/                  支付（prepay + wx.requestPayment + Mock 兜底）
-│  ├─ provider-orders/      接单人订单大厅（白名单字段）
-│  ├─ provider-order-detail/接单人履约与证据上传
-│  └─ elder-home/           老人端只读首页
-├─ components/
-│  ├─ status-timeline/      状态时间线
-│  ├─ price-stepper/        ±5% 出价控件
-│  └─ evidence-uploader/    证据 presign → 直传 → confirm
-├─ services/                order / elder / pay
-├─ utils/                   request / auth / format / mock / location / notify
-│  └─ contracts/            shared/contracts/generated 的 JS 镜像（禁止手改）
-└─ scripts/
-   ├─ sync-contracts.mjs    生成契约镜像
-   └─ check.mjs             静态检查
+├── app.js / app.json / app.wxss        全局入口与样式（无 tabBar，全部 navigateTo/reLaunch）
+├── pages/                              10 个页面，见 §2
+├── services/                           order.js / elder.js / pay.js —— 后端调用
+├── utils/                              request.js / auth.js / format.js / location.js / …
+├── components/                         status-timeline / evidence-uploader / price-stepper
+└── docs/ble-provisioning-mock.md       固件 BLE 配网与离线中继 Mock 联调说明
 ```
 
-## 微信开发者工具导入
+## 1. 运行
 
-1. 打开微信开发者工具 → 「导入项目」。
-2. 项目目录选择本 `miniprogram/` 目录（`project.config.json` 的 `miniprogramRoot` 为 `./`）。
-3. AppID 可选「测试号」；`project.config.json` 默认使用 `touristappid`。
-4. 首次编译前执行 `node miniprogram/scripts/sync-contracts.mjs`（仓库已提交镜像，一般无需重复执行，改动 schema 后才需要）。
-5. 详情 → 本地设置 → 勾选「不校验合法域名」（本地联调 HTTP 后端时需要）。
+1. 微信开发者工具导入本目录（AppID 可用测试号）。
+2. 启动后端（`http://localhost:3000`）。
+3. 真机调试把请求地址改为电脑局域网 IP：`utils/request.js` 的 `DEFAULT_BASE_URL`，或运行期 `setBaseUrl('http://192.168.x.x:3000')`。
+4. 编译预览。
 
-## 后端地址配置
+`utils/request.js` 约定：`content-type: application/json`；有 token 时注入 `Authorization: Bearer <token>`；
+`TIMEOUT_MS=10000`；响应含 `code` 时 `0|200` 视为成功并返回 `body.data`；401 触发 `relogin()` 并自动重试一次；
+`uploadFile` 同样注入 Bearer。
 
-统一在 `utils/request.js` 中配置，默认 `http://localhost:3000`：
+## 2. 页面与路由（app.json）
 
-- 运行期可在调试器执行：`getApp().setBaseUrl('http://192.168.1.10:3000')`
-- 或直接修改 `utils/request.js` 顶部的 `DEFAULT_BASE_URL`。
+`app.json` **没有 tabBar**；角色首页由 `utils/auth.js` 的 `ROLE_HOME` 决定：
+`CHILD → /pages/order-list/index`、`ELDER → /pages/elder-home/index`、`PROVIDER → /pages/provider-orders/index`。
 
-基址不写入本地缓存（`M-10`）。登录后所有请求自动注入：
+| 页面路径 | 角色 | 页面职责 |
+|---|---|---|
+| `/pages/role/index` | 公共 | 冷启动首屏：三张角色卡片；选择后 `login(role)` → `wx.reLaunch(ROLE_HOME)`；含切换角色/退出 |
+| `/pages/bind/index` | 子女 | 绑定老人（姓名/手机号/区域/地址/关系）→ `bindElder` → 跳语音授权 |
+| `/pages/voice-auth/index` | 子女/老人 | 语音授权开关（默认 false）→ `updateVoiceAuthorization` |
+| `/pages/order-create/index` | 子女 | 代下单：选老人/类别/时长、立即或预约、±5% 出价、`notifiedElder` |
+| `/pages/order-list/index` | 子女 | 全部/进行中/已完成三 tab，下拉刷新 |
+| `/pages/order-detail/index` | 子女/老人 | 状态时间线、预约倒计时、语音回放、证据墙、取消/确认/异议 |
+| `/pages/pay/index` | 子女 | `prepay → wx.requestPayment`，结果以服务端订单状态为准 |
+| `/pages/provider-orders/index` | 接单人 | 订单大厅：区域下拉 + 定位提示 + 直接接单 |
+| `/pages/provider-order-detail/index` | 接单人 | 履约详情（白名单字段）+ 接单 + 证据上传 |
+| `/pages/elder-home/index` | 老人 | 大字只读订单状态列表（无下单入口） |
 
-- `Authorization: Bearer <token>`
+组件：
 
-角色由 token 载荷决定，不再发送 `x-role` / `x-user-id`。
-
-## 登录与角色
-
-角色页 `pages/role/index` 提供三种身份入口，登录调用：
-
-```
-POST /api/v1/auth/wx-login  { code, role }
-```
-
-登录成功后只缓存 `token`，角色保存在运行内存。后端不可达时 `utils/mock.js` 提供本地假登录（方便页面预览），真实环境以服务端为准。
-
-## 支付与 Mock 联调
-
-正常链路：
-
-```
-POST /api/v1/orders/:id/pay/prepay   → { prepay: {timeStamp,nonceStr,package,signType,paySign}, outTradeNo }
-wx.requestPayment(...)                → success / fail / cancel
-GET  /api/v1/orders/:id               → 以服务端状态为准刷新（三种结果都会刷新）
-```
-
-取消时订单保持 `PENDING_PAY`，页面提示可重新支付，不回滚订单。
-
-无真机/无商户号时：
-
-1. `utils/mock.js` 中 `payFallback: true`（默认开启）→ 后端 prepay 不可达时返回假参数并跳过 `wx.requestPayment`。
-2. 支付页会显示「无真机联调：模拟支付成功」按钮，点击后调用：
-
-```
-POST /api/mock/pay-callback  { outTradeNo, result: "SUCCESS" }
-```
-
-该路由仅非生产环境挂载，与真实支付回调走同一 `handleCallback` 幂等链路。
-
-若仍要验证 `wx.requestPayment` 的真实弹窗，需把 `payFallback` 设为 `false` 并配置真实商户参数（当前仓库无真实支付，相关位置均标注 `TODO`）。
-
-## 契约类型镜像
-
-小程序不能直接 import npm 包，`shared/contracts/generated/*.ts` 由脚本转成运行时 JS 镜像到 `utils/contracts/`：
-
-```
-node miniprogram/scripts/sync-contracts.mjs
-```
-
-镜像文件头部标注「镜像自 shared/contracts/generated，禁止手改」。页面只从 `utils/contracts/enums.js` 读取枚举，避免各端硬编码（G-17）。
-
-## 静态检查
-
-```
-node miniprogram/scripts/check.mjs
-```
-
-校验内容：
-
-1. `app.json` 声明的页面文件（js/json/wxml/wxss）全部存在；
-2. 除 `utils/request.js` 外无任何 `wx.request` 调用（M-04）；
-3. 契约镜像与 `shared/contracts/generated` 源内容一致；
-4. 接单人页面不出现 `audioRef`/`asrText`/`childNote`（M-16/G-19）；
-5. `app.json` 已声明 `requiredPrivateInfos: getLocation` 与位置用途说明（M-07/M-09）。
-
-退出码 0 视为通过。
-
-## 隐私与规则落点
-
-| 约束 | 落点 |
+| 组件 | 作用 |
 |---|---|
-| 统一请求 | `utils/request.js`（超时 10s、错误码提示、401 重登） |
-| 语音授权默认关 | `pages/voice-auth`、`pages/order-detail`（未授权整块隐藏） |
-| 未告知老人拦截 | `pages/order-create` 勾选 + 按钮 disabled |
-| ±5% 出价 | `components/price-stepper`、`utils/format.js`、`pages/order-create` 理由校验 |
-| 预约 30 天 / 费用上限 20 | `pages/order-create` 校验与明示 |
-| 支付不本地改状态 | `pages/pay`、`services/pay.js` |
-| 接单人白名单 | `services/order.js` `toProviderView`，仅 7 个字段 |
-| 证据直传 | `services/pay.js` `uploadEvidence`（presign → uploadFile → confirm） |
-| 离散位置 | 订单详情只展示「已出发/已到达/服务中 + 文案」，无地图轨迹 |
-| 订阅失败兜底 | `utils/notify.js` + 详情页站内提示 |
-| 本地缓存 | 仅 `token` 与导航所需 orderId；不存语音 URL、完整地址、健康信息 |
+| `components/status-timeline` | 消费 `status` + `events`，用 `buildTimeline` 渲染 `done/current/todo` 节点 |
+| `components/evidence-uploader` | 按 `completionType` 生成槽位（MEDICAL：医嘱摘要/报告照片/身体状况；ERRAND：物品照片/完成照片），`chooseMedia → uploadEvidence` |
+| `components/price-stepper` | 参考价 ±5% 步进（每次 1%），超范围只标红不拦截 |
 
-## 已知未验证项
+## 3. 页面与 API 的调用关系
 
-- 未安装微信开发者工具 / CLI，未做真机编译与 `wx.requestPayment` 弹窗验证；仅完成 Node 静态检查。
-- OSS 预签名当前按 `wx.uploadFile` 表单直传；若后端签发 PUT URL，需要改为 `wx.request` + ArrayBuffer，代码内已标 TODO。
-- 真实订阅消息模板 ID 未配置（`utils/notify.js` 为空数组），页面走站内兜底提示。
-- `mock.js` 的假登录/假参考价仅用于无后端预览，生产必须关闭。
+### 3.1 services 一览
+
+| 文件 · 函数 | 方法 + 路径 | 主要字段 |
+|---|---|---|
+| `services/order.js` `createOrder` | POST `/api/v1/orders` | 见 3.2 |
+| `listOrders` | GET `/api/v1/orders` | query `params`（页面传 `{role:'CHILD'}`）→ `items` |
+| `getOrder` | GET `/api/v1/orders/{id}` | — |
+| `cancelOrder` | POST `/api/v1/orders/{id}/cancel` | `{reason}` |
+| `confirmOrder` | POST `/api/v1/orders/{id}/confirm` | — |
+| `disputeOrder` | POST `/api/v1/orders/{id}/dispute` | `{reason}` |
+| `acceptOrder` | POST `/api/v1/orders/{id}/accept` | — |
+| `listProviderOrders` | GET `/api/v1/orders` | `{role:'PROVIDER', city}` → `toProviderViews` 裁剪 |
+| `getProviderOrder` | GET `/api/v1/orders/{id}` | → `toProviderView` 裁剪 |
+| `presignEvidence` | POST `/api/v1/orders/{id}/evidence/presign` | `{fileName, contentType}` |
+| `confirmEvidence` | POST `/api/v1/orders/{id}/evidence` | `{objectKey, uploadType, contentType, kind}` |
+| `getEvidenceUrls` | GET `/api/v1/orders/{id}/evidence/urls` | 后端未实现，页面已兜底（见 §6） |
+| `getVoice` | GET `/api/v1/orders/{id}/audio` | 归一为 `{audioUrl, asrText, expiresAt}` |
+| `services/elder.js` `listBindings` | GET `/api/v1/elders` | — |
+| `bindElder` | POST `/api/v1/elders/{elderId}/bind` | `{voiceAuthorized, childId?}` |
+| `updateVoiceAuthorization` | POST `/api/v1/elders/{elderId}/voice-authorization` | `{authorized}` |
+| `listElderOrders` | GET `/api/v1/orders` | `{role:'ELDER'}` |
+| `services/pay.js` `createPrepay` | POST `/api/v1/orders/{id}/pay/prepay` | `{platform:'MINIPROGRAM'}` |
+| `requestPayment` | 本地 `wx.requestPayment` | prepay 参数 |
+| `triggerMockPayment` | POST `/api/mock/pay-callback` | `{outTradeNo, result}` |
+| `uploadEvidence` | presign → OSS `action` → 确认 | presign `{fileName, contentType:'image/jpeg', uploadType:'FORM'}`；确认 `{objectKey, uploadType, contentType, kind}` |
+| `saveTextEvidence` | POST `/api/v1/orders/{id}/evidence` | `{evidenceType, text, contentType:'text/plain'}` |
+| `utils/location.js` `reportCurrentLocation` | POST `/api/v1/providers/location`（后端未实现，见 §6） | `{latitude, longitude}` |
+| `utils/auth.js` `login` | POST `/api/v1/auth/wx-login` | `{code, role}` |
+
+证据 `kind` 映射（`evidenceKind()`）：`MEDICAL_ORDER/REPORT_PHOTO/BODY_CONDITION → MEDICAL`，
+`ITEM_PHOTO/FINISH_PHOTO → ERRAND`，其余 `OTHER`。
+
+### 3.2 典型交互：子女下单 → 支付
+
+```text
+pages/order-create/index  onSubmit()
+ └─ services/order.js createOrder({
+      elderId, category, categoryConfidence:1, serviceTask?,
+      estimatedMinutes, difficulty:1, distanceKm:0,
+      paidBy:'CHILD', notifiedElder:true, scheduleType,
+      priceFinal, childNote,
+      scheduledStartTime?, scheduledEndTime?, appointmentFee?,   // 预约单
+      priceReason?                                               // 超 ±5% 时
+    })
+     → POST /api/v1/orders
+     → wx.redirectTo('/pages/pay/index?orderId=..&autoPay=1')
+
+pages/pay/index  onPay()
+ ├─ services/pay.js createPrepay(orderId) → POST /pay/prepay {platform:'MINIPROGRAM'}
+ ├─ wx.requestPayment(prepay 参数)
+ └─ afterPayment(result) → 一律 refreshOrder()，以服务端 status 判定成功/失败
+```
+
+### 3.3 典型交互：订单详情时间线
+
+```text
+pages/order-detail  applyOrder(order)
+ ├─ timelineEvents = order.events || order.statusHistory
+ ├─ <status-timeline status="{{order.status}}" events="{{timelineEvents}}">
+ │     └─ buildTimeline() → [{key,label,done|current|todo}]
+ ├─ statusTone(order.status) → tag--danger/ok/warn
+ └─ 预约单 1s 定时器 → formatCountdown(cancelDeadline)
+```
+
+### 3.4 接单人流程（当前仅接单 + 上传证据）
+
+```text
+provider-orders / provider-order-detail
+ └─ services/order.js acceptOrder(id) → POST /api/v1/orders/{id}/accept
+     └─ canUpload = status ∈ [IN_SERVICE, PENDING_CONFIRM] 时展示 <evidence-uploader>
+```
+
+> ⚠ 已知差异：小程序**尚未实现** `depart / arrive / start / complete` 调用，也没有 BLE 到达打卡按钮；
+> 状态推进依赖服务端或运营端。BLE 相关代码仅存在于固件与 `docs/ble-provisioning-mock.md`（配网/中继 Mock）。
+
+## 4. 字段与状态映射
+
+`utils/format.js`：
+
+```text
+STATUS_LABEL  → statusLabel(status)    订单状态中文
+STATUS_TONE   → statusTone(status)     标签颜色
+FULFILLMENT_FLOW                       正常履约链路
+ABNORMAL_STATUS                        异常态集合
+```
+
+| 枚举 | 文案 | tone |
+|---|---|---|
+| `PENDING_PAY` | 待支付 | warn |
+| `PENDING_ACCEPT` | 待接单 | info |
+| `ACCEPTED` | 已接单 | info |
+| `DEPARTED` | 已出发 | info |
+| `ARRIVED` | 已到达 | info |
+| `IN_SERVICE` | 服务中 | info |
+| `PENDING_CONFIRM` | 待确认 | warn |
+| `COMPLETED` | 已完成 | ok |
+| `CANCELLED` | 已取消 | muted |
+| `EXCEPTION` | 异常处理中 | danger |
+| `DISPUTED` | 有争议 | danger |
+
+- `FULFILLMENT_FLOW`：`PENDING_ACCEPT → ACCEPTED → DEPARTED → ARRIVED → IN_SERVICE → PENDING_CONFIRM → COMPLETED`
+- `ABNORMAL_STATUS`：`CANCELLED / EXCEPTION / DISPUTED`
+- 其他标签：`COMPLETION_LABEL`（MEDICAL 陪诊类 / ERRAND 跑腿类）、`PAID_BY_LABEL`（ELDER 老人自付 / CHILD 子女支付 / OTHER 其他支付）
+- `pages/pay/index.js` 内另有一份局部 `statusLabel()`（仅 3 个状态），与 `format.js` 重复。
+
+## 5. 角色与守卫
+
+```text
+pages/role → wx.login(code) → services/auth.login(code, role)
+  → POST /api/v1/auth/wx-login {code, role}
+  → applySession(): globalData + 缓存 token（不缓存身份与敏感信息）
+  → wx.reLaunch(ROLE_HOME[role])
+```
+
+所有页面入口 `ensureRole(ROLE.X)`，不匹配直接 `reLaunch` 回角色选择页；401 由 `request.js` 统一重登录。
+
+## 6. 已知差异
+
+| 项 | 现状 |
+|---|---|
+| `GET /orders/:id/evidence/urls` | 小程序保留调用，后端未实现；页面已捕获异常并回退为按 `completionEvidence` key 顺序展示标签 |
+| 位置上报 | 小程序调 `POST /api/v1/providers/location`，后端仅有 `POST /api/v1/orders/:id/location`；上报失败被 `silent` 忽略，不影响大厅浏览 |
+| 子女评价 | 小程序无入口，仅 H5 子女端实现 |
+| 接单人履约动作 | 仅接单；出发/到达/开始/完成未接入 |
+| BLE 配网 | 固件已实现，小程序侧仅有 Mock 说明文档，无实际 BLE 代码 |
+
+## 7. 适老化与隐私
+
+- 老人端字号 ≥32rpx、按钮高度 ≥96rpx、高对比配色，减少装饰性图标。
+- 位置仅前台获取，权限申请前说明用途；不申请后台定位、不记录轨迹。
+- 本地只缓存 token；地址、健康信息不落本地缓存。

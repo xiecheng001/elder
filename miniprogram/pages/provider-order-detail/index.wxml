@@ -7,9 +7,16 @@
         <view class="detail-category">{{view.category}}</view>
         <view class="tag {{view.statusClass}}">{{view.statusText}}</view>
       </view>
+      <view wx:if="{{view.serviceTask}}" class="detail-task">{{view.serviceTask}}</view>
       <view class="muted detail-id">订单号 {{view.id}}</view>
       <view class="muted detail-id">下单时间 {{view.createdText || '—'}}</view>
-      <view class="muted detail-id">服务区域 {{view.regionAddress || '接单前仅展示区域'}}</view>
+      <view
+        class="detail-address"
+        data-address="{{view.address}}"
+        data-latitude="{{view.latitude}}"
+        data-longitude="{{view.longitude}}"
+        catchtap="onOpenMap"
+      >📍 {{view.address || '接单前仅展示区域'}}</view>
       <view class="muted detail-id">预计费用 {{view.priceText}}</view>
       <view wx:if="{{view.providerDisplayName}}" class="muted detail-id">
         服务显示名 {{view.providerDisplayName}}

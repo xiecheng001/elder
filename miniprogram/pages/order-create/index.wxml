@@ -33,6 +33,17 @@
           <view class="picker-value">{{categories[categoryIndex]}}</view>
         </picker>
       </view>
+
+      <view class="field">
+        <view class="field__label">服务任务详情</view>
+        <textarea
+          class="textarea"
+          value="{{serviceTask}}"
+          maxlength="255"
+          placeholder="例如：陪老人去华西医院心内科复诊、去四川省人民医院取降压药"
+          bindinput="onServiceTaskInput"
+        />
+      </view>
     </view>
 
     <view class="card">

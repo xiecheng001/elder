@@ -7,6 +7,14 @@
   margin-top: 8rpx;
 }
 
+.detail-task {
+  margin-top: 10rpx;
+  font-size: 32rpx;
+  font-weight: 600;
+  color: #1f2733;
+  line-height: 1.5;
+}
+
 .detail-row {
   padding: 14rpx 0;
   border-bottom: 2rpx solid #f3f4f6;
@@ -15,6 +23,12 @@
 
 .detail-row:last-child {
   border-bottom: none;
+}
+
+.detail-address-link {
+  color: #2f7df6;
+  text-align: right;
+  max-width: 70%;
 }
 
 .detail-price {

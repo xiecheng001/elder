@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { api, type Order } from '../api';
+import { orderStatusText } from '../utils/format';
 
 const orders = ref<Order[]>([]);
 const loading = ref(true);
@@ -9,13 +10,11 @@ const error = ref('');
 const keyword = ref('');
 const detail = ref<Order | null>(null);
 const drawer = ref(false);
+/** 争议仲裁：把履约证据转成可放大预览的 URL 列表。 */
+const evidenceUrls = computed(() =>
+  (detail.value?.completionEvidenceUrls ?? []).map((item) => item.url),
+);
 
-const STATUS_TEXT: Record<string, string> = {
-  PENDING_PAY: '待支付', PENDING_ACCEPT: '待接单', ACCEPTED: '已接单',
-  DEPARTED: '已出发', ARRIVED: '已到达', IN_SERVICE: '服务中',
-  PENDING_CONFIRM: '待确认', COMPLETED: '已完成', CANCELLED: '已取消',
-  EXCEPTION: '异常', DISPUTED: '异议中',
-};
 const STATUS_TAG: Record<string, 'success' | 'info' | 'warning' | 'danger' | 'primary'> = {
   COMPLETED: 'success', CANCELLED: 'info', DISPUTED: 'danger',
   EXCEPTION: 'danger', PENDING_PAY: 'warning', PENDING_ACCEPT: 'warning',
@@ -26,7 +25,10 @@ const filtered = computed(() => {
   const k = keyword.value.trim().toLowerCase();
   if (!k) return orders.value;
   return orders.value.filter(
-    (o) => o.id.toLowerCase().includes(k) || o.category.toLowerCase().includes(k),
+    (o) =>
+      o.id.toLowerCase().includes(k) ||
+      o.category.toLowerCase().includes(k) ||
+      (o.serviceTask || '').toLowerCase().includes(k),
   );
 });
 
@@ -83,9 +85,12 @@ onMounted(load);
       @row-click="openDetail" row-style="cursor:pointer">
       <el-table-column prop="id" label="订单号" min-width="180" show-overflow-tooltip />
       <el-table-column prop="category" label="类别" width="100" />
+      <el-table-column prop="serviceTask" label="服务任务" min-width="220" show-overflow-tooltip>
+        <template #default="{ row }">{{ row.serviceTask || '—' }}</template>
+      </el-table-column>
       <el-table-column label="状态" width="110">
         <template #default="{ row }">
-          <el-tag :type="STATUS_TAG[row.status] || 'info'">{{ STATUS_TEXT[row.status] || row.status }}</el-tag>
+          <el-tag :type="STATUS_TAG[row.status] || 'info'">{{ orderStatusText(row.status) }}</el-tag>
         </template>
       </el-table-column>
       <el-table-column label="执行方式" width="100">
@@ -96,7 +101,7 @@ onMounted(load);
         <template #default="{ row }">¥{{ Number(row.priceFinal ?? row.priceRef).toFixed(2) }}</template>
       </el-table-column>
       <el-table-column label="已告知老人" width="110">
-        <template #default="{ row }">{{ row.notifiedElder ? '是' : '否' }}</template>
+        <template #default="{ row }">{{ row.isSelfOrder ? '—' : (row.notifiedElder ? '是' : '否') }}</template>
       </el-table-column>
     </el-table>
 
@@ -105,18 +110,35 @@ onMounted(load);
         <el-descriptions :column="1" border>
           <el-descriptions-item label="订单号">{{ detail.id }}</el-descriptions-item>
           <el-descriptions-item label="类别">{{ detail.category }}</el-descriptions-item>
+          <el-descriptions-item label="服务任务">{{ detail.serviceTask || '—' }}</el-descriptions-item>
           <el-descriptions-item label="状态">
-            <el-tag :type="STATUS_TAG[detail.status] || 'info'">{{ STATUS_TEXT[detail.status] || detail.status }}</el-tag>
+            <el-tag :type="STATUS_TAG[detail.status] || 'info'">{{ orderStatusText(detail.status) }}</el-tag>
           </el-descriptions-item>
           <el-descriptions-item label="参考价">¥{{ Number(detail.priceRef).toFixed(2) }}</el-descriptions-item>
           <el-descriptions-item label="最终价">¥{{ Number(detail.priceFinal).toFixed(2) }}</el-descriptions-item>
           <el-descriptions-item label="支付方">{{ detail.paidBy }}</el-descriptions-item>
           <el-descriptions-item label="执行方式">{{ detail.scheduleType === 'SCHEDULED' ? '预约单' : '立即单' }}</el-descriptions-item>
           <el-descriptions-item label="预约时间">{{ fmt(detail.scheduledStartTime) }} ~ {{ fmt(detail.scheduledEndTime) }}</el-descriptions-item>
-          <el-descriptions-item label="已告知老人">{{ detail.notifiedElder ? '是' : '否' }}</el-descriptions-item>
+          <el-descriptions-item label="已告知老人">{{ detail.isSelfOrder ? '—' : (detail.notifiedElder ? '是' : '否') }}</el-descriptions-item>
           <el-descriptions-item label="语音已授权">{{ detail.elderAuthorizedVoice ? '是' : '否' }}</el-descriptions-item>
           <el-descriptions-item label="完成类型">{{ detail.completionType || '—' }}</el-descriptions-item>
         </el-descriptions>
+
+        <div v-if="detail.completionEvidenceUrls?.length" style="margin-top:20px">
+          <div style="font-weight:600;margin-bottom:10px">履约凭证（点击放大）</div>
+          <div class="evidence-grid">
+            <el-image
+              v-for="(item, index) in detail.completionEvidenceUrls"
+              :key="item.objectKey || index"
+              :src="item.url"
+              :preview-src-list="evidenceUrls"
+              :initial-index="index"
+              fit="cover"
+              class="evidence-thumb"
+              preview-teleported
+            />
+          </div>
+        </div>
 
         <div v-if="detail.status === 'DISPUTED'" style="margin-top:20px">
           <div style="font-weight:600;margin-bottom:10px">异议裁决</div>
@@ -130,3 +152,18 @@ onMounted(load);
     </el-drawer>
   </div>
 </template>
+
+<style scoped>
+.evidence-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.evidence-thumb {
+  width: 96px;
+  height: 96px;
+  border-radius: 8px;
+  border: 1px solid #e5e7eb;
+  cursor: zoom-in;
+}
+</style>

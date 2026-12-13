@@ -89,6 +89,8 @@ export function assertImageContentType(contentType: string): void {
 interface MockObject {
   size: number;
   contentType: string | null;
+  /** 本地联调时保存上传内容，便于前端直接展示 */
+  data?: Buffer;
 }
 
 /**
@@ -108,8 +110,9 @@ export class MockOssAdapter implements OssAdapter {
   async signedGetUrl(objectKey: string, ttlSeconds: number): Promise<PresignedGetResult> {
     // TODO: 接入真实 OSS，改为对 objectKey 生成带 Expires/Signature 的 GET 签名
     const expiresAt = Date.now() + ttlSeconds * 1000;
+    // 本地联调使用相对地址，经 Vite 代理到后端 Mock OSS 读取接口
     return {
-      url: `${this.endpoint}/${encodeURIComponent(objectKey)}?X-Mock-Signature=get&Expires=${expiresAt}`,
+      url: `${this.endpoint}/object?key=${encodeURIComponent(objectKey)}&X-Mock-Signature=get&Expires=${expiresAt}`,
       objectKey,
       expiresAt,
     };
@@ -124,7 +127,8 @@ export class MockOssAdapter implements OssAdapter {
     const expiresAt = Date.now() + expiresInSeconds * 1000;
     return {
       uploadType: 'PUT',
-      url: `${this.endpoint}/${encodeURIComponent(objectKey)}?X-Mock-Signature=put&Expires=${expiresAt}`,
+      // 本地 Mock：相对地址 + 后端 /api/mock/oss/upload 接收原始文件
+      url: `${this.endpoint}/upload?key=${encodeURIComponent(objectKey)}&X-Mock-Signature=put&Expires=${expiresAt}`,
       method: 'PUT',
       headers: { 'Content-Type': contentType },
       objectKey,
@@ -183,12 +187,25 @@ export class MockOssAdapter implements OssAdapter {
   }
 
   /** 测试/本地联调辅助：模拟客户端 PUT 成功后对象存在。 */
-  registerMockObject(objectKey: string, size: number, contentType: string | null): void {
-    this.objects.set(objectKey, { size, contentType });
+  registerMockObject(
+    objectKey: string,
+    size: number,
+    contentType: string | null,
+    data?: Buffer,
+  ): void {
+    this.objects.set(objectKey, { size, contentType, data });
+  }
+
+  /** 本地联调辅助：读取已上传对象内容。 */
+  getObject(objectKey: string): MockObject | null {
+    return this.objects.get(objectKey) ?? null;
   }
 
   /** OSS 表单直传地址：https://<bucket>.<endpoint host>。 */
   private actionUrl(): string {
+    if (this.endpoint.startsWith('/')) {
+      return `${this.endpoint}/form`;
+    }
     const raw = /^https?:\/\//i.test(this.endpoint) ? this.endpoint : `https://${this.endpoint}`;
     const url = new URL(raw);
     return `${url.protocol}//${this.bucket}.${url.host}`;

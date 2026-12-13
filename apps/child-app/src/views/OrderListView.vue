@@ -16,10 +16,37 @@ const STATUS_TEXT: Record<string, string> = {
 };
 
 function statusClass(s: string): string {
-  if (['COMPLETED'].includes(s)) return 'green';
+  if (s === 'PENDING_PAY') return 'orange';
+  if (s === 'PENDING_ACCEPT') return 'blue';
+  if (s === 'IN_SERVICE') return 'green';
+  if (s === 'COMPLETED') return 'gray';
   if (['EXCEPTION', 'DISPUTED', 'CANCELLED'].includes(s)) return 'red';
-  if (['PENDING_PAY', 'PENDING_ACCEPT', 'PENDING_CONFIRM'].includes(s)) return 'gray';
   return '';
+}
+
+function isSelfOrder(o: Order): boolean {
+  return !!o.elderId && o.elderId === api.getUserId();
+}
+
+function fmtTime(ts?: number | null): string {
+  if (!ts) return '—';
+  return new Date(ts).toLocaleString('zh-CN', {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function timeLabel(o: Order): string {
+  if (o.scheduleType === 'SCHEDULED' && o.scheduledStartTime) {
+    return `预约 ${fmtTime(o.scheduledStartTime)}`;
+  }
+  return `下单 ${fmtTime(o.createdAt)}`;
+}
+
+function goCreate(mode: 'elder' | 'self') {
+  router.push({ name: 'order-create', query: { mode } });
 }
 
 async function load() {
@@ -39,9 +66,10 @@ onMounted(load);
 
 <template>
   <div class="page">
-    <button class="btn" style="margin-bottom:14px" @click="router.push({ name: 'order-create' })">
-      ＋ 为父母下单
-    </button>
+    <div class="row" style="margin-bottom:14px">
+      <button class="btn secondary" @click="goCreate('elder')">＋ 为长辈下单</button>
+      <button class="btn" @click="goCreate('self')">＋ 为自己下单</button>
+    </div>
 
     <div v-if="loading" class="empty">加载中…</div>
     <div v-else-if="error" class="empty error">{{ error }}</div>
@@ -55,13 +83,20 @@ onMounted(load);
         @click="router.push({ name: 'order-detail', params: { id: o.id } })"
       >
         <div class="order-head">
-          <strong>{{ o.category }}</strong>
+          <div class="order-title">
+            <strong>{{ o.category }}</strong>
+            <span class="source-tag">{{ isSelfOrder(o) ? '给自己的单' : '给父母下的单' }}</span>
+          </div>
           <span class="pill" :class="statusClass(o.status)">{{ STATUS_TEXT[o.status] || o.status }}</span>
         </div>
+        <div v-if="o.serviceTask" class="service-task">{{ o.serviceTask }}</div>
         <div class="muted">
           {{ o.scheduleType === 'SCHEDULED' ? '预约单' : '立即单' }} · 支付方 {{ o.paidBy }}
         </div>
-        <div class="price">¥{{ Number(o.priceFinal ?? o.priceRef).toFixed(2) }}</div>
+        <div class="order-foot">
+          <span class="price">¥{{ Number(o.priceFinal ?? o.priceRef).toFixed(2) }}</span>
+          <span class="muted">{{ timeLabel(o) }}</span>
+        </div>
       </div>
     </div>
   </div>

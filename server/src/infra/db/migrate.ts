@@ -105,12 +105,18 @@ export async function migrateDown(pool: Pool): Promise<string[]> {
   return executed;
 }
 
-async function main(): Promise<void> {
-  const direction = process.argv[2] ?? 'up';
-  const databaseUrl = process.env.DATABASE_URL;
+/** 读取迁移所需的数据库连接串；缺失时给出明确错误，便于定位 .env 加载问题。 */
+export function requireDatabaseUrl(env: NodeJS.ProcessEnv = process.env): string {
+  const databaseUrl = env.DATABASE_URL;
   if (!databaseUrl) {
     throw new Error('DATABASE_URL 未配置');
   }
+  return databaseUrl;
+}
+
+async function main(): Promise<void> {
+  const direction = process.argv[2] ?? 'up';
+  const databaseUrl = requireDatabaseUrl();
   if (direction !== 'up' && direction !== 'down') {
     throw new Error(`未知迁移方向: ${direction}（仅支持 up/down）`);
   }

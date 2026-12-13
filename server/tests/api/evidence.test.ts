@@ -31,6 +31,7 @@ function makeOrder(overrides: Partial<OrderRecord> = {}): OrderRecord {
     status: 'IN_SERVICE',
     category: '陪诊',
     categoryConfidence: 0.9,
+    serviceTask: null,
     priceRef: 100,
     priceFinal: 100,
     priceReason: null,
@@ -41,6 +42,7 @@ function makeOrder(overrides: Partial<OrderRecord> = {}): OrderRecord {
     notifiedBy: CHILD_ID,
     completionType: 'MEDICAL',
     completionEvidence: null,
+    completionNote: null,
     scheduleType: 'IMMEDIATE',
     scheduledStartTime: null,
     scheduledEndTime: null,
@@ -153,18 +155,23 @@ describe('履约证据上传（B-20）', () => {
     expect(confirmRes.status).toBe(403);
   });
 
-  it('已绑定子女可上传陪诊资料', async () => {
-    // 为什么放行：陪诊类医嘱/报告照片通常由子女提供，必须有绑定关系才能写入
+  it('已绑定子女也不能上传证据（履约方仅接单人）', async () => {
     await platform.bindings.upsert(ELDER_ID, CHILD_ID, false);
     const res = await presign({ contentType: 'image/jpeg', uploadType: 'FORM' }, 'CHILD');
-    expect(res.status).toBe(200);
-    expect(String(res.body.objectKey).startsWith(`evidence/${ORDER_ID}/`)).toBe(true);
+    expect(res.status).toBe(403);
   });
 
-  it('OPS 可代上传证据', async () => {
+  it('OPS 也不能代上传证据', async () => {
     const res = await presign({ contentType: 'image/jpeg', uploadType: 'PUT' }, 'OPS');
-    expect(res.status).toBe(200);
-    expect(res.body.uploadType).toBe('PUT');
+    expect(res.status).toBe(403);
+  });
+
+  it('子女不能调用完成服务接口', async () => {
+    const res = await request(app)
+      .post(`/api/v1/orders/${ORDER_ID}/complete`)
+      .set(authHeader('CHILD', CHILD_ID))
+      .send({ completionType: 'ERRAND', actualMinutes: 30, conditionNote: '测试' });
+    expect(res.status).toBe(403);
   });
 
   it('objectKey 不属于该订单返回 400', async () => {

@@ -1,3 +1,25 @@
+.region-picker {
+  background: #fff;
+  border-radius: 16rpx;
+  padding: 20rpx 24rpx;
+  font-size: 28rpx;
+  color: #1f2733;
+  margin-bottom: 12rpx;
+}
+.region-picker__arrow {
+  float: right;
+  color: #8a94a6;
+}
+.region-located {
+  margin-bottom: 16rpx;
+  font-size: 24rpx;
+}
+.order-card__address {
+  margin-top: 10rpx;
+  font-size: 28rpx;
+  color: #2f7df6;
+}
+
 .provider-actions {
   display: flex;
   margin-bottom: 20rpx;
@@ -17,6 +39,14 @@
 .order-card__category {
   font-size: 34rpx;
   font-weight: 600;
+}
+
+.order-card__task {
+  margin-top: 8rpx;
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #1f2733;
+  line-height: 1.5;
 }
 
 .order-card__meta {

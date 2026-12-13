@@ -3,7 +3,8 @@
 /**
  * @file i2s_audio.h
  * @brief I2S 音频总线：ICS-43434 采集(RX) + MAX98357 放音(TX) 共用引脚、分时复用。
- * @rule E-27 采集/播放格式固定 16kHz/16bit/单声道
+ * @rule E-27 采集/播放采样率固定 16kHz；I2S slot 为 32bit
+ *            （ICS-43434 24bit 左对齐，读取时右移 16 位得到 int16 PCM）
  * @rule E-07 热路径零 malloc：DMA 与读取缓冲均静态/预分配
  *
  * 单条 I2S 总线（I2S_NUM_0）：
@@ -50,7 +51,7 @@ void i2s_audio_test_set_tx_dout(int gpio_num);
 void i2s_audio_test_set_rx_din(int gpio_num);
 
 /**
- * @brief 读取 PCM 采样。
+ * @brief 读取 PCM 采样（内部按 32bit slot 读取，右移 16 位转成 int16）。
  * @param dst 目标缓冲（int16 单声道）
  * @param capacity_samples 目标容量（采样数）
  * @param out_samples 实际读取采样数
@@ -63,7 +64,7 @@ error_code_t i2s_audio_read(int16_t *dst,
 
 /* ---------------- TX：MAX98357 放音 ---------------- */
 
-/** 直接写入一段 PCM（int16 单声道 16kHz），阻塞直到写完或超时 */
+/** 直接写入一段 PCM（int16 单声道 16kHz），内部扩展为 32bit slot 后写入 */
 error_code_t i2s_audio_write(const int16_t *samples,
                              size_t sample_count,
                              uint32_t timeout_ms);

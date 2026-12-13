@@ -27,7 +27,7 @@ error_code_t board_gpio_init(void)
         .pull_down_en = GPIO_PULLDOWN_DISABLE,
         .intr_type = GPIO_INTR_DISABLE,
     };
-    /* 输出控制脚：4G PWRKEY（默认低）、SD/DTR/RST 为 -1 时不配置 */
+    /* 输出控制脚：4G PWRKEY（默认高/释放）、SD/DTR/RST 为 -1 时不配置 */
     uint64_t out_mask = (1ULL << BOARD_MODEM_PWR_KEY_GPIO);
 #if BOARD_SPK_SD_GPIO >= 0
     out_mask |= (1ULL << BOARD_SPK_SD_GPIO);
@@ -74,14 +74,18 @@ error_code_t board_gpio_init(void)
         return ERROR_CODE_INTERNAL;
     }
 #endif
-    /* PWRKEY 空闲保持低，避免一上电就触发开机 */
-    gpio_set_level(BOARD_MODEM_PWR_KEY_GPIO, 0);
+    /* PWRKEY 低脉冲有效：空闲保持高，避免上电误触发开机 */
+    gpio_set_level(BOARD_MODEM_PWR_KEY_GPIO, 1);
 #if BOARD_MODEM_RST_GPIO >= 0
     /* RST 本方案不接时为 -1，跳过 */
     gpio_set_level(BOARD_MODEM_RST_GPIO, 1);
 #endif
 #if BOARD_MODEM_DTR_GPIO >= 0
     gpio_set_level(BOARD_MODEM_DTR_GPIO, 0);
+#endif
+#if BOARD_SPK_SD_GPIO >= 0
+    /* 功放默认关闭，由 i2s_audio 在创建 TX 通道前拉高使能 */
+    gpio_set_level(BOARD_SPK_SD_GPIO, 0);
 #endif
 
 #if BOARD_BATTERY_ADC_GPIO >= 0
@@ -104,13 +108,18 @@ bool board_button_pressed(void)
 
 void board_speaker_enable(bool on)
 {
-    /* 一体化音频板无独立 shutdown 脚；此接口空实现以兼容调用 */
+#if BOARD_SPK_SD_GPIO >= 0
+    /* MAX98357 SD_MODE 高有效：拉高使能功放，拉低进入 shutdown */
+    gpio_set_level(BOARD_SPK_SD_GPIO, on ? 1 : 0);
+#else
     (void)on;
+#endif
 }
 
 void board_modem_power_enable(bool on)
 {
-    gpio_set_level(BOARD_MODEM_PWR_KEY_GPIO, on ? 1 : 0);
+    /* PWRKEY 低有效：on=按下(拉低)，off=释放(拉高) */
+    gpio_set_level(BOARD_MODEM_PWR_KEY_GPIO, on ? 0 : 1);
 }
 
 void board_modem_reset(void)

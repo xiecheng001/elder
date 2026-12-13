@@ -107,6 +107,20 @@ export const api = {
     const { data } = await http.post(`/api/v1/orders/${id}/resolve`, { decision, note });
     return data;
   },
+  /** 异常预警：已接单超过 30 分钟仍未出发。 */
+  async listAbnormalOrders(): Promise<AbnormalOrder[]> {
+    const { data } = await http.get('/api/v1/orders/abnormal');
+    return data.items ?? [];
+  },
+  /** 提醒异常订单接单人尽快出发。 */
+  async remindProvider(id: string): Promise<void> {
+    await http.post(`/api/v1/orders/${id}/remind-provider`);
+  },
+  /** 运营强制取消异常订单。 */
+  async forceCancelAbnormal(id: string, reason?: string): Promise<Order> {
+    const { data } = await http.post(`/api/v1/orders/${id}/force-cancel`, { reason });
+    return data;
+  },
 };
 
 export interface Order {
@@ -114,6 +128,11 @@ export interface Order {
   status: string;
   category: string;
   categoryConfidence: number;
+  /** 服务任务详情 */
+  serviceTask?: string | null;
+  /** 受益人即下单人（为自己下单） */
+  isSelfOrder?: boolean;
+  elderId?: string;
   priceRef: number;
   priceFinal: number;
   paidBy: string;
@@ -129,8 +148,19 @@ export interface Order {
   appointmentFee: number;
   displayName?: string | null;
   address?: string | null;
+  acceptedAt?: number | null;
+  completedAt?: number | null;
+  /** 运营视图：履约证据签名 URL（仅争议/申诉场景展示） */
+  completionEvidenceUrls?: Array<{ objectKey: string; url: string }> | null;
   createdAt?: number;
   updatedAt?: number;
+}
+
+/** 异常预警条目：已接单超 30 分钟未出发。 */
+export interface AbnormalOrder extends Order {
+  providerId?: string | null;
+  acceptedAt?: number | null;
+  stalledMinutes: number;
 }
 
 /** 超时待接单条目：额外携带进入待接单时间与已超时分钟数。 */

@@ -38,7 +38,7 @@ export class NotificationService implements NotificationPort {
       if (!inserted) {
         return true;
       }
-      // Mock 推送：真实环境在此调用小程序订阅消息/短信通道
+      // Mock 推送：真实环境按「微信订阅消息 → 短信兜底」顺序触达
       this.deps.logger.info('状态通知已派发', { orderId, status, channel });
       return true;
     } catch (error) {
@@ -52,4 +52,40 @@ export class NotificationService implements NotificationPort {
       return false;
     }
   }
+}
+
+/** 微信订阅消息入参（模板字段由微信后台配置）。 */
+export interface WechatSubscribeMessage {
+  openid: string;
+  templateId: string;
+  page?: string;
+  data: Record<string, { value: string }>;
+}
+
+/**
+ * 发送微信订阅消息。
+ * TODO: 接入微信 access_token 缓存与 `subscribeMessage.send`，当前返回 false 走短信兜底。
+ */
+export async function sendWechatSubscribeMessage(
+  message: WechatSubscribeMessage,
+  logger?: Logger,
+): Promise<boolean> {
+  logger?.info('TODO 微信订阅消息待接入', {
+    openid: message.openid,
+    templateId: message.templateId,
+  });
+  return false;
+}
+
+/**
+ * 短信兜底发送。
+ * TODO: 接入短信服务商（如阿里云/腾讯云短信），当前仅占位。
+ */
+export async function sendSmsFallback(
+  mobile: string,
+  content: string,
+  logger?: Logger,
+): Promise<boolean> {
+  logger?.info('TODO 短信兜底待接入', { mobile, content });
+  return false;
 }

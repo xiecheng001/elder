@@ -39,6 +39,14 @@
   font-weight: 600;
 }
 
+.order-card__task {
+  margin-top: 8rpx;
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #1f2733;
+  line-height: 1.5;
+}
+
 .order-card__meta {
   margin-top: 10rpx;
   font-size: 26rpx;

@@ -42,16 +42,20 @@ export const voiceAuthorizationSchema = z
 
 export const createOrderSchema = z
   .object({
-    elderId: z.string().min(1).max(64),
+    // 子女为自己下单时可省略；服务端会回填为当前用户 ID
+    elderId: z.string().min(1).max(64).optional(),
     category: categorySchema,
     categoryConfidence: z.number().min(0).max(1).default(1),
+    // 服务任务详情为可选项，最长 255 字符（与 service_task 列一致）
+    serviceTask: z.string().trim().min(1).max(255).optional(),
     estimatedMinutes: z.number().int().min(1).max(600),
     difficulty: z.number().min(0).max(3).default(1),
     distanceKm: z.number().min(0).max(200).default(0),
     priceFinal: z.number().min(0).optional(),
     priceReason: z.string().max(200).optional(),
     paidBy: paidBySchema.optional(),
-    notifiedElder: z.boolean().default(false),
+    // 为自己下单时不涉及告知老人，允许不传
+    notifiedElder: z.boolean().optional(),
     scheduleType: z.enum(['IMMEDIATE', 'SCHEDULED']).default('IMMEDIATE'),
     scheduledStartTime: z.number().int().nonnegative().nullable().optional(),
     scheduledEndTime: z.number().int().nonnegative().nullable().optional(),
@@ -73,6 +77,8 @@ export const listOrdersSchema = z
     timeout: z.enum(['true', 'false']).optional(),
     // asrConfidence 映射 orders.category_confidence，支持 <0.5 / 0.5 / lt:0.5
     asrConfidence: z.string().trim().min(1).max(16).optional(),
+    // 接单人区域派单：按城市/区域关键字过滤（匹配 address_region / address_full）
+    city: z.string().trim().min(1).max(32).optional(),
     page: z.coerce.number().int().min(1).default(1),
     pageSize: z.coerce.number().int().min(1).max(100).default(20),
   })
@@ -106,6 +112,29 @@ export const cancelOrderSchema = z
   })
   .strict();
 
+/** 接单人无责拒单：必须说明原因（5 分钟窗口由服务层校验）。 */
+export const cancelByProviderSchema = z
+  .object({
+    reason: z.string().trim().min(1).max(200),
+  })
+  .strict();
+
+/** 子女评价：1-5 星，标签与文字可选。 */
+export const reviewSchema = z
+  .object({
+    rating: z.number().int().min(1).max(5),
+    tags: z.array(z.string().trim().min(1).max(20)).max(10).optional(),
+    content: z.string().trim().max(500).optional(),
+  })
+  .strict();
+
+/** 运营强制取消异常订单：原因可选。 */
+export const forceCancelSchema = z
+  .object({
+    reason: z.string().trim().max(200).optional(),
+  })
+  .strict();
+
 export const paymentPlatformSchema = z.enum(['MINIPROGRAM', 'H5', 'APP']);
 
 export const prepaySchema = z
@@ -125,6 +154,8 @@ export const completeOrderSchema = z
     conditionNote: z.string().max(1000).optional(),
     itemPhoto: z.string().max(256).optional(),
     completionPhoto: z.string().max(256).optional(),
+    // 至少一张；服务层会再校验非空
+    completionEvidence: z.array(z.string().max(256)).optional(),
   })
   .strict();
 
@@ -172,6 +203,36 @@ export const locationSchema = z
     lng: z.number().min(-180).max(180),
   })
   .strict();
+
+/**
+ * 到达打卡：BLE 物理在场 + 可选的基站信息（多源交叉验证）。
+ * @rule B-02 未知字段拒绝；bleVerified 必须显式为 true（服务层再校验）
+ */
+const networkCellInfoSchema = z
+  .object({
+    // 运营商与基站标识；不同 Android 机型字段命名略有差异，统一收口为可选
+    mcc: z.union([z.string(), z.number()]).optional(),
+    mnc: z.union([z.string(), z.number()]).optional(),
+    lac: z.union([z.string(), z.number()]).optional(),
+    cid: z.union([z.string(), z.number()]).optional(),
+    // 客户端可携带基站解析出的城市名，供服务端做城市级比对
+    city: z.string().trim().max(32).optional(),
+  })
+  .strict();
+
+export const arriveSchema = z
+  .object({
+    lat: z.number().min(-90).max(90),
+    lng: z.number().min(-180).max(180),
+    // BLE 物理在场校验结果；未连接/未读到令牌时必须为 false
+    bleVerified: z.boolean(),
+    // 连接时的 RSSI（dBm），弱信号仅告警不阻断
+    bleRssi: z.number().int().min(-127).max(0),
+    networkCellInfo: networkCellInfoSchema.optional(),
+  })
+  .strict();
+
+export type ArriveInput = z.infer<typeof arriveSchema>;
 
 export const mockPayCallbackSchema = z
   .object({

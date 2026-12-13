@@ -72,6 +72,7 @@ Page({
     elderName: '',
     categories: ORDER_CATEGORY,
     categoryIndex: 0,
+    serviceTask: '',
 
     scheduleType: 'IMMEDIATE',
     minDate: '',
@@ -179,6 +180,10 @@ Page({
     const index = Number(e.detail.value);
     this.setData({ categoryIndex: index });
     this.refreshQuote();
+  },
+
+  onServiceTaskInput(e) {
+    this.setData({ serviceTask: e.detail.value });
   },
 
   onDurationChange(e) {
@@ -344,6 +349,7 @@ Page({
       elderId: elder.id,
       category,
       categoryConfidence: 1,
+      serviceTask: String(this.data.serviceTask || '').trim() || undefined,
       estimatedMinutes: this.data.durationMinutes,
       difficulty: 1,
       distanceKm: 0,

@@ -1,7 +1,8 @@
 /**
  * @file i2s_audio.c
  * @brief I2S 音频：ICS-43434 采集(RX) 与 MAX98357 放音(TX) 分时复用。
- * @rule E-27 16kHz/16bit/单声道，DMA 4 desc × 320 frame
+ * @rule E-27 16kHz 采样；ICS-43434 使用 32bit slot（24bit 有效，左对齐），
+ *            读取后右移 16 位转换为 16bit PCM 供 RMS/Opus 使用
  * @rule E-10 仅在录音/播报窗口使能对应方向
  * @rule E-07 热路径零 malloc：DMA 缓冲由驱动按配置一次性分配
  *
@@ -71,7 +72,9 @@ static i2s_std_config_t make_std_config(bool is_tx, bool stereo)
     i2s_std_config_t std_cfg = {
         .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(I2S_AUDIO_SAMPLE_RATE),
         .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(
-            I2S_DATA_BIT_WIDTH_16BIT,
+            /* ICS-43434 输出 24bit 左对齐到 32bit slot，必须按 32bit 接收；
+             * TX 同配置，写入时由 i2s_audio_write 左移扩展到 32bit。 */
+            I2S_DATA_BIT_WIDTH_32BIT,
             stereo ? I2S_SLOT_MODE_STEREO : I2S_SLOT_MODE_MONO),
         .gpio_cfg = {
             .mclk = I2S_GPIO_UNUSED,
@@ -130,6 +133,9 @@ static error_code_t tx_ensure(void)
 {
     i2s_chan_config_t chan_cfg;
     i2s_std_config_t std_cfg;
+
+    /* MAX98357 SD_MODE 高有效：创建/使能 TX 前先拉高，确保功放已使能 */
+    board_speaker_enable(true);
 
     if (s_tx != NULL) {
         if (!s_tx_enabled && i2s_channel_enable(s_tx) != ESP_OK) {
@@ -247,7 +253,9 @@ error_code_t i2s_audio_read(int16_t *dst,
                             size_t *out_samples,
                             uint32_t timeout_ms)
 {
-    size_t bytes_read = 0;
+    /* ICS-43434 原始数据为 32bit slot（24bit 有效，左对齐）；静态缓冲零 malloc */
+    static int32_t read_buf[I2S_AUDIO_FRAME_SAMPLES];
+    size_t received = 0;
 
     if (out_samples != NULL) {
         *out_samples = 0;
@@ -255,19 +263,42 @@ error_code_t i2s_audio_read(int16_t *dst,
     if (s_rx == NULL || !s_rx_enabled || dst == NULL || capacity_samples == 0) {
         return ERROR_CODE_INVALID_PARAM;
     }
-    if (i2s_channel_read(s_rx, dst, capacity_samples * sizeof(int16_t), &bytes_read,
-                         pdMS_TO_TICKS(timeout_ms)) != ESP_OK) {
-        return ERROR_CODE_AUDIO;
+
+    while (received < capacity_samples) {
+        size_t chunk = capacity_samples - received;
+        size_t bytes_read = 0;
+        size_t got;
+        size_t i;
+
+        if (chunk > I2S_AUDIO_FRAME_SAMPLES) {
+            chunk = I2S_AUDIO_FRAME_SAMPLES;
+        }
+        if (i2s_channel_read(s_rx, read_buf, chunk * sizeof(int32_t), &bytes_read,
+                             pdMS_TO_TICKS(timeout_ms)) != ESP_OK) {
+            return ERROR_CODE_AUDIO;
+        }
+        got = bytes_read / sizeof(int32_t);
+        /* 32bit 左对齐 -> 高 16bit 即有效音频，右移 16 位降采样 */
+        for (i = 0; i < got; i++) {
+            dst[received + i] = (int16_t)(read_buf[i] >> 16);
+        }
+        received += got;
+        if (got < chunk) {
+            break;
+        }
     }
+
     if (out_samples != NULL) {
-        *out_samples = bytes_read / sizeof(int16_t);
+        *out_samples = received;
     }
     return ERROR_CODE_NONE;
 }
 
 error_code_t i2s_audio_write(const int16_t *samples, size_t sample_count, uint32_t timeout_ms)
 {
-    size_t bytes_written = 0;
+    /* TX 为 32bit slot：把 int16 PCM 左移 16 位扩展为左对齐 32bit，保持音量不变 */
+    static int32_t tx_buf[I2S_AUDIO_FRAME_SAMPLES];
+    size_t sent = 0;
     error_code_t result;
 
     if (samples == NULL || sample_count == 0) {
@@ -277,13 +308,32 @@ error_code_t i2s_audio_write(const int16_t *samples, size_t sample_count, uint32
     if (result != ERROR_CODE_NONE) {
         return result;
     }
-    if (i2s_channel_write(s_tx, samples, sample_count * sizeof(int16_t), &bytes_written,
-                          pdMS_TO_TICKS(timeout_ms)) != ESP_OK) {
-        ESP_LOGW(k_tag, "tx write timeout/err (want %u B, got %u B)",
-                 (unsigned)(sample_count * sizeof(int16_t)), (unsigned)bytes_written);
-        return ERROR_CODE_AUDIO;
+
+    while (sent < sample_count) {
+        size_t chunk = sample_count - sent;
+        size_t bytes_written = 0;
+        size_t written_samples;
+        size_t i;
+
+        if (chunk > I2S_AUDIO_FRAME_SAMPLES) {
+            chunk = I2S_AUDIO_FRAME_SAMPLES;
+        }
+        for (i = 0; i < chunk; i++) {
+            tx_buf[i] = ((int32_t)samples[sent + i]) << 16;
+        }
+        if (i2s_channel_write(s_tx, tx_buf, chunk * sizeof(int32_t), &bytes_written,
+                              pdMS_TO_TICKS(timeout_ms)) != ESP_OK) {
+            ESP_LOGW(k_tag, "tx write timeout/err (want %u B, got %u B)",
+                     (unsigned)(chunk * sizeof(int32_t)), (unsigned)bytes_written);
+            return ERROR_CODE_AUDIO;
+        }
+        written_samples = bytes_written / sizeof(int32_t);
+        sent += written_samples;
+        if (written_samples < chunk) {
+            return ERROR_CODE_AUDIO;
+        }
     }
-    return (bytes_written == sample_count * sizeof(int16_t)) ? ERROR_CODE_NONE : ERROR_CODE_AUDIO;
+    return ERROR_CODE_NONE;
 }
 
 void i2s_audio_deinit(void)

@@ -3,6 +3,14 @@
     接单大厅仅展示类别、区域、费用等履约必需信息。语音、文字摘要与子女备注不会提供给接单人。
   </view>
 
+  <picker mode="selector" range="{{regions}}" value="{{regionIndex}}" bindchange="onRegionChange">
+    <view class="region-picker">
+      当前接单区域：{{selectedRegion}}
+      <text class="region-picker__arrow">▾</text>
+    </view>
+  </picker>
+  <view wx:if="{{located}}" class="muted region-located">已获取当前位置，仅用于区域展示，不记录轨迹。</view>
+
   <view class="provider-actions">
     <button class="btn btn--ghost provider-actions__item" disabled="{{locating}}" bindtap="onReportLocation">
       {{locating ? '定位中…' : '上报当前位置'}}
@@ -29,7 +37,16 @@
       <view class="tag {{item.statusClass}}">{{item.statusText}}</view>
     </view>
 
-    <view class="order-card__meta muted">区域：{{item.regionAddress || '接单前仅展示区域'}}</view>
+    <view class="order-card__task" wx:if="{{item.serviceTask}}">{{item.serviceTask}}</view>
+
+    <view class="order-card__meta muted">区域：{{item.region || '接单前仅展示区域'}}</view>
+    <view
+      class="order-card__address"
+      data-address="{{item.address}}"
+      data-latitude="{{item.latitude}}"
+      data-longitude="{{item.longitude}}"
+      catchtap="onOpenMap"
+    >📍 {{item.address || item.region || '接单前仅展示区域'}}</view>
     <view class="order-card__meta muted">下单时间：{{item.createdText || '—'}}</view>
     <view class="order-card__meta muted">预计费用：{{item.priceText}}</view>
     <view wx:if="{{item.providerDisplayName}}" class="order-card__meta muted">

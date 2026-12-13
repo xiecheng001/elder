@@ -28,6 +28,7 @@ function decorate(order) {
     statusText: statusLabel(order.status),
     statusTone: statusTone(order.status),
     category: order.category,
+    serviceTask: order.serviceTask || '',
     createdText: order.createdAt ? formatTime(order.createdAt) : '',
     priceText: formatPrice(order.priceFinal),
     scheduleText: scheduled ? formatTime(order.scheduledStartTime) : '立即上门',

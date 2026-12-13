@@ -32,6 +32,28 @@ function askPurpose() {
 }
 
 /**
+ * 静默尝试一次模糊定位：只用于“已定位”提示，失败不阻塞页面。
+ * 优先 wx.getFuzzyLocation（微信推荐），不支持时回退 wx.getLocation。
+ */
+export function tryGetFuzzyLocation() {
+  return new Promise((resolve) => {
+    if (typeof wx.getFuzzyLocation === 'function') {
+      wx.getFuzzyLocation({
+        type: 'wgs84',
+        success: (res) => resolve({ latitude: res.latitude, longitude: res.longitude }),
+        fail: () => resolve(null),
+      });
+      return;
+    }
+    wx.getLocation({
+      type: 'gcj02',
+      success: (res) => resolve({ latitude: res.latitude, longitude: res.longitude }),
+      fail: () => resolve(null),
+    });
+  });
+}
+
+/**
  * 确保定位已授权并返回当前坐标。首次调用先展示用途说明。
  * @returns {Promise<{latitude:number, longitude:number}>}
  */

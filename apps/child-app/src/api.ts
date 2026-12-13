@@ -107,35 +107,16 @@ export const api = {
     return data;
   },
 
+  /** 订单完成后评价：一单一评。 */
+  async reviewOrder(id: string, payload: ReviewPayload): Promise<Review> {
+    const { data } = await http.post(`/api/v1/orders/${id}/review`, payload);
+    return data as Review;
+  },
+
   /** 预下单：子女端为 H5，服务端据 platform 返回收银台跳转地址。 */
   async prepay(id: string): Promise<PrepayResult> {
     const { data } = await http.post(`/api/v1/orders/${id}/pay/prepay`, { platform: 'H5' });
     return data;
-  },
-
-  /**
-   * 证据直传第一步：申请预签名参数。
-   * H5 用 PUT 直传（fetch），小程序由服务端 FORM 模式处理。
-   * @rule B-20 证据走后端签发、客户端直传、后端确认
-   */
-  async presignEvidence(
-    orderId: string,
-    payload: { fileName: string; contentType: string; uploadType: 'PUT' | 'FORM' },
-  ): Promise<EvidencePresignResult> {
-    const { data } = await http.post(
-      `/api/v1/orders/${orderId}/evidence/presign`,
-      payload,
-    );
-    return data as EvidencePresignResult;
-  },
-
-  /** 证据直传第三步：直传成功后确认对象，服务端只落 object key。 */
-  async confirmEvidence(
-    orderId: string,
-    payload: EvidenceConfirmPayload,
-  ): Promise<EvidenceConfirmResult> {
-    const { data } = await http.post(`/api/v1/orders/${orderId}/evidence`, payload);
-    return data as EvidenceConfirmResult;
   },
 
   /**
@@ -156,8 +137,14 @@ export const api = {
 export interface Order {
   id: string;
   status: string;
+  /** 受益人 ID：等于当前用户 ID 时表示“给自己下单” */
+  elderId?: string;
+  /** 受益人即下单人时为 true（前端据此隐藏“已告知老人”） */
+  isSelfOrder?: boolean;
   category: string;
   categoryConfidence: number;
+  /** 服务任务详情 */
+  serviceTask?: string | null;
   priceRef: number;
   priceFinal: number;
   paidBy: string;
@@ -165,25 +152,53 @@ export interface Order {
   notifiedElder: boolean;
   completionType?: string;
   completionEvidence?: string[] | null;
+  /** 接单人凭证的短期签名 URL，由后端按可见性生成 */
+  completionEvidenceUrls?: Array<{ objectKey: string; url: string }>;
+  completionNote?: string | null;
+  actualMinutes?: number | null;
   scheduleType: 'IMMEDIATE' | 'SCHEDULED';
   scheduledStartTime?: number | null;
   scheduledEndTime?: number | null;
   scheduleStatus: string;
   reminderSent: boolean;
   appointmentFee: number;
+  createdAt?: number;
+  /** 已提交的评价（一单一评） */
+  review?: Review | null;
+}
+
+/** 订单评价。 */
+export interface Review {
+  id?: string;
+  rating: number;
+  tags?: string[];
+  content?: string | null;
+  createdAt?: number;
+}
+
+export interface ReviewPayload {
+  rating: number;
+  tags?: string[];
+  content?: string;
 }
 
 export interface CreateOrderPayload {
-  elderId: string;
+  /** 为自己下单时省略，服务端回填为当前用户 */
+  elderId?: string;
   category: string;
   categoryConfidence?: number;
+  /** 服务任务详情（最长 255 字符） */
+  serviceTask?: string;
   estimatedMinutes: number;
   difficulty?: number;
   distanceKm?: number;
   priceFinal?: number;
   priceReason?: string;
   paidBy: string;
-  notifiedElder: boolean;
+  /** 子女可见的服务地址（完整地址或区域） */
+  address?: string;
+  /** 为自己下单时无需告知老人，可不传 */
+  notifiedElder?: boolean;
   scheduleType: 'IMMEDIATE' | 'SCHEDULED';
   scheduledStartTime?: number | null;
   scheduledEndTime?: number | null;
@@ -195,35 +210,7 @@ export interface CreateOrderPayload {
   emergencyContact?: string;
 }
 
-/** 证据直传参数：FORM 用 action+fields，PUT 用 url+headers。 */
-export interface EvidencePresignResult {
-  uploadType: 'FORM' | 'PUT';
-  method: 'POST' | 'PUT';
-  url?: string;
-  action?: string;
-  fields?: Record<string, string>;
-  headers?: Record<string, string>;
-  objectKey: string;
-  expiresAt: number;
-}
 
-export interface EvidenceConfirmPayload {
-  objectKey: string;
-  fileName?: string;
-  size?: number;
-  contentType?: string;
-  uploadType?: 'FORM' | 'PUT';
-  kind?: 'MEDICAL' | 'ERRAND' | 'OTHER';
-}
-
-export interface EvidenceConfirmResult {
-  orderId: string;
-  objectKey: string;
-  sizeBytes: number;
-  contentType: string;
-  kind: string;
-  uploadType: 'FORM' | 'PUT' | null;
-}
 
 export interface PrepayResult {
   outTradeNo?: string;

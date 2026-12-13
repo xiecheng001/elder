@@ -6,6 +6,7 @@ import type { DeviceEventConsumer } from '../infra/mqtt/consumer';
 import type { BindingService } from '../domain/services/bindingService';
 import type { OrderService } from '../domain/services/orderService';
 import type { DeviceBindingStore } from '../domain/ports';
+import type { MockOssAdapter } from '../infra/oss';
 import { createAuthRouter } from './routes/auth';
 import { createEldersRouter } from './routes/elders';
 import { createHealthRouter } from './routes/health';
@@ -27,6 +28,8 @@ export interface AppDependencies {
   /** 仅 NODE_ENV!=production 时挂载 /api/mock/pay-callback 与 /api/mock/device-event */
   mockPayEnabled: boolean;
   mockDeviceEnabled: boolean;
+  /** 本地 Mock OSS：接收直传并回读图片，生产环境不挂载 */
+  oss?: MockOssAdapter;
   nodeEnv: string;
   logger: Logger;
 }
@@ -63,6 +66,52 @@ export function createApp(deps: AppDependencies): Express {
   } else if (deps.mockDeviceEnabled) {
     // Rule B-04: 生产环境不挂载设备事件模拟入口
     deps.logger.warn('生产环境禁止挂载 /api/mock/device-event 与 device-binding，已跳过');
+  }
+
+  if (deps.oss && !isProduction) {
+    // 接单人 H5 PUT 直传：保存原始文件，确认接口随后走 headObject 校验
+    app.put(
+      '/api/mock/oss/upload',
+      express.raw({ type: () => true, limit: '10mb' }),
+      (req, res) => {
+        const key = String(req.query.key ?? '');
+        if (!key.startsWith('evidence/')) {
+          res.status(400).json({ message: 'invalid object key' });
+          return;
+        }
+        const body = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+        deps.oss!.registerMockObject(
+          key,
+          body.length,
+          typeof req.headers['content-type'] === 'string' ? req.headers['content-type'] : null,
+          body,
+        );
+        res.status(200).json({ ok: true, objectKey: key, size: body.length });
+      },
+    );
+    // 图片回读：已上传对象直接返回；种子数据没有二进制时返回占位 SVG
+    app.get('/api/mock/oss/object', (req, res) => {
+      const key = String(req.query.key ?? '');
+      const object = deps.oss!.getObject(key);
+      if (!object || !object.data) {
+        const fileName = key.split('/').pop() ?? '证据图片';
+        const safeName = fileName.replace(/[<>&"]/g, '');
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480">
+  <rect width="640" height="480" fill="#eef2fb"/>
+  <rect x="40" y="40" width="560" height="400" rx="16" fill="#ffffff" stroke="#c9d6f5" stroke-dasharray="10 8"/>
+  <text x="320" y="220" text-anchor="middle" font-size="34" fill="#2f7df6" font-family="sans-serif">证据图片</text>
+  <text x="320" y="270" text-anchor="middle" font-size="18" fill="#7b8496" font-family="sans-serif">${safeName}</text>
+</svg>`;
+        res.type('image/svg+xml').send(svg);
+        return;
+      }
+      res.type(object.contentType ?? 'application/octet-stream').send(object.data);
+    });
+    deps.logger.info('Mock OSS 直传/回读路由已挂载', {
+      paths: ['/api/mock/oss/upload', '/api/mock/oss/object'],
+    });
+  } else if (deps.oss) {
+    deps.logger.warn('生产环境禁止挂载 Mock OSS 路由，已跳过');
   }
 
   app.use(notFoundHandler);

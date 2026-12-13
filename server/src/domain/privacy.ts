@@ -14,6 +14,7 @@ export const PROVIDER_WHITELIST_FIELDS = [
   'id',
   'status',
   'category',
+  'serviceTask',
   'priceFinal',
   'displayName',
   'region',
@@ -42,11 +43,29 @@ function isAccepted(order: OrderRecord): boolean {
   return order.providerId !== null && order.acceptedAt !== null;
 }
 
-/** 地址分级：未接单只给区域级，接单后才给完整地址。 */
+/**
+ * 门牌号脱敏：保留省/市/区/道路/路段，门牌号统一替换为 `**号`。
+ * 例如：四川省成都市武侯区人民南路四段 88 号 3 单元 501
+ *    → 四川省成都市武侯区人民南路四段**号
+ * 无法识别道路/路段时返回 null，由调用方回退到区域级地址。
+ * @rule B-23 接单前不得向服务方泄露具体门牌号
+ */
+const DOOR_NUMBER_PATTERN =
+  /^(.+?(?:路|街|巷|道|段|村|镇|小区|社区|广场|大厦|公寓|花园|苑))[\s\dA-Za-z\-—号栋幢单元室楼层弄]+.*$/;
+
+export function maskDoorNumber(address: string | null): string | null {
+  if (!address) {
+    return null;
+  }
+  const masked = address.replace(DOOR_NUMBER_PATTERN, '$1**号');
+  return masked !== address ? masked : null;
+}
+
+/** 地址分级：未接单只给脱敏地址，接单后才给完整地址。 */
 export function gradedAddress(order: OrderRecord): string | null {
-  // Rule B-23: 接单前仅区域级，避免门牌号泄露给未接单服务方
+  // Rule B-23: 接单前隐藏门牌号，仅保留到道路/路段
   if (!isAccepted(order)) {
-    return order.addressRegion;
+    return maskDoorNumber(order.addressFull) ?? order.addressRegion;
   }
   return order.addressFull ?? order.addressRegion;
 }
@@ -80,6 +99,8 @@ export function filterOrderForActor(order: OrderRecord, role: ActorRole): OrderV
     childNote: order.childNote,
     settlementFrozen: order.settlementFrozen,
     disputeDeadlineAt: order.disputeDeadlineAt,
+    // 运营复核需要看到到达风控标记（服务方白名单不含该字段）
+    riskLevel: order.riskLevel ?? 'NORMAL',
   };
 }
 
@@ -87,12 +108,17 @@ function toBaseView(order: OrderRecord): OrderView {
   const base: OrderView = {
     id: order.id,
     status: order.status,
+    // 子女端用 elderId 区分“给父母下单”与“给自己下单”
+    elderId: order.elderId,
     category: order.category,
     categoryConfidence: order.categoryConfidence,
+    serviceTask: order.serviceTask,
     priceRef: order.priceRef,
     priceFinal: order.priceFinal,
     paidBy: order.paidBy,
     notifiedElder: order.notifiedElder,
+    // 受益人即下单人时视为“为自己下单”，前端据此隐藏“已告知老人”等代下单信息
+    isSelfOrder: order.childId !== null && order.childId === order.elderId,
     scheduleType: order.scheduleType,
     scheduledStartTime: order.scheduledStartTime,
     scheduledEndTime: order.scheduledEndTime,
@@ -100,6 +126,8 @@ function toBaseView(order: OrderRecord): OrderView {
     reminderSent: order.reminderSent,
     appointmentFee: order.appointmentFee,
     estimatedMinutes: order.estimatedMinutes,
+    actualMinutes: order.actualMinutes,
+    completionNote: order.completionNote,
     displayName: order.displayName,
     serviceProvider: order.providerId,
     createdAt: order.createdAt,
@@ -115,6 +143,7 @@ export function filterForProvider(order: OrderRecord): OrderView {
     id: order.id,
     status: order.status,
     category: order.category,
+    serviceTask: order.serviceTask,
     priceFinal: order.priceFinal,
     displayName: order.displayName,
     region: order.addressRegion,
@@ -126,6 +155,11 @@ export function filterForProvider(order: OrderRecord): OrderView {
     createdAt: order.createdAt,
     acceptedAt: order.acceptedAt,
   };
+  /* 到达窗口才披露手环 deviceId，用于接单人 App 做 BLE 物理在场校验；
+   * 其余状态最小披露，避免设备标识长期暴露给服务方。 */
+  if (order.status === 'DEPARTED' || order.status === 'ARRIVED') {
+    view.deviceId = order.elderDeviceId ?? null;
+  }
   // Rule G-19: 服务方端绝对禁止返回语音原声、ASR 全文与子女备注
   for (const key of INTERNAL_FIELDS) {
     delete view[key];

@@ -8,6 +8,7 @@ import {
   ORDER_INSERT_COLUMNS,
   SQL_COUNT_LOW_CONFIDENCE_ORDERS,
   SQL_COUNT_PENDING_ACCEPT_BEFORE,
+  SQL_ABNORMAL_ACCEPTED_ORDERS,
   SQL_DUE_SCHEDULED_ORDERS,
   SQL_FIND_ORDER,
   SQL_FIND_ORDER_BY_DEVICE_EVENT,
@@ -18,8 +19,10 @@ import {
   SQL_LIST_ORDERS_BY_ELDER,
   SQL_LIST_ORDERS_BY_ELDER_IDS,
   SQL_LIST_ORDERS_BY_PROVIDER,
+  SQL_LIST_ORDERS_BY_PROVIDER_CITY,
   SQL_LIST_PENDING_ACCEPT_BEFORE,
   SQL_PENDING_ACCEPT_ORDERS,
+  SQL_PENDING_ACCEPT_ORDERS_CITY,
   SQL_PENDING_CONFIRM_ERRAND_ORDERS,
   SQL_SET_ELDER_VOICE_AUTHORIZATION,
 } from '../sql/orders';
@@ -79,6 +82,7 @@ function mapOrder(row: Row): OrderRecord {
     status: row.status as OrderStatus,
     category: row.category as OrderRecord['category'],
     categoryConfidence: num(row.categoryConfidence),
+    serviceTask: nullableString(row.serviceTask),
     priceRef: num(row.priceRef),
     priceFinal: num(row.priceFinal),
     priceReason: nullableString(row.priceReason),
@@ -89,6 +93,7 @@ function mapOrder(row: Row): OrderRecord {
     notifiedBy: nullableString(row.notifiedBy),
     completionType: (row.completionType as CompletionType | null) ?? null,
     completionEvidence: stringArray(row.completionEvidence),
+    completionNote: nullableString(row.completionNote),
     scheduleType: row.scheduleType as OrderRecord['scheduleType'],
     scheduledStartTime: nullableNum(row.scheduledStartTime),
     scheduledEndTime: nullableNum(row.scheduledEndTime),
@@ -120,6 +125,8 @@ function mapOrder(row: Row): OrderRecord {
     cancelledAt: nullableNum(row.cancelledAt),
     settlementFrozen: bool(row.settlementFrozen),
     disputeDeadlineAt: nullableNum(row.disputeDeadlineAt),
+    riskLevel: (row.riskLevel as OrderRecord['riskLevel']) ?? 'NORMAL',
+    elderDeviceId: (row.elderDeviceId as string | null) ?? null,
   };
 }
 
@@ -140,6 +147,7 @@ const MUTATION_COLUMNS: Record<keyof OrderMutation, string> = {
   cancelledAt: 'cancelled_at',
   completionType: 'completion_type',
   completionEvidence: 'completion_evidence',
+  completionNote: 'completion_note',
   priceReason: 'price_reason',
   settlementFrozen: 'settlement_frozen',
   disputeDeadlineAt: 'dispute_deadline_at',
@@ -147,6 +155,7 @@ const MUTATION_COLUMNS: Record<keyof OrderMutation, string> = {
   reminderSent24h: 'reminder_sent_24h',
   reminderSent2h: 'reminder_sent_2h',
   actualMinutes: 'actual_minutes',
+  riskLevel: 'risk_level',
 };
 
 function buildMutation(mutation: OrderMutation): { sets: string[]; values: unknown[] } {
@@ -181,6 +190,7 @@ export class PgOrderRepository {
       order.status,
       order.category,
       order.categoryConfidence,
+      order.serviceTask,
       order.priceRef,
       order.priceFinal,
       order.priceReason,
@@ -191,6 +201,7 @@ export class PgOrderRepository {
       order.notifiedBy,
       order.completionType,
       order.completionEvidence ? JSON.stringify(order.completionEvidence) : null,
+      order.completionNote,
       order.scheduleType,
       order.scheduledStartTime,
       order.scheduledEndTime,
@@ -222,6 +233,8 @@ export class PgOrderRepository {
       order.cancelledAt,
       order.settlementFrozen,
       order.disputeDeadlineAt,
+      order.riskLevel ?? 'NORMAL',
+      order.elderDeviceId ?? null,
     ];
   }
 
@@ -275,8 +288,11 @@ export class PgOrderRepository {
     return result.rows.map(mapOrder);
   }
 
-  async listByProvider(providerId: string): Promise<OrderRecord[]> {
-    const result = await this.pool.query<Row>(SQL_LIST_ORDERS_BY_PROVIDER, [providerId]);
+  async listByProvider(providerId: string, city?: string): Promise<OrderRecord[]> {
+    const keyword = city?.trim();
+    const sql = keyword ? SQL_LIST_ORDERS_BY_PROVIDER_CITY : SQL_LIST_ORDERS_BY_PROVIDER;
+    const params = keyword ? [providerId, keyword] : [providerId];
+    const result = await this.pool.query<Row>(sql, params);
     return result.rows.map(mapOrder);
   }
 
@@ -361,8 +377,11 @@ export class PgOrderRepository {
     return result.rows.map(mapOrder);
   }
 
-  async listPendingAccept(limit = 200): Promise<OrderRecord[]> {
-    const result = await this.pool.query<Row>(SQL_PENDING_ACCEPT_ORDERS, [limit]);
+  async listPendingAccept(limit = 200, city?: string): Promise<OrderRecord[]> {
+    const keyword = city?.trim();
+    const sql = keyword ? SQL_PENDING_ACCEPT_ORDERS_CITY : SQL_PENDING_ACCEPT_ORDERS;
+    const params = keyword ? [keyword, limit] : [limit];
+    const result = await this.pool.query<Row>(sql, params);
     return result.rows.map(mapOrder);
   }
 
@@ -388,6 +407,12 @@ export class PgOrderRepository {
   async countPendingAcceptBefore(cutoff: number): Promise<number> {
     const result = await this.pool.query<Row>(SQL_COUNT_PENDING_ACCEPT_BEFORE, [cutoff]);
     return num(result.rows[0]?.total);
+  }
+
+  /** 异常履约预警：ACCEPTED 且接单时间早于阈值。 */
+  async listAbnormalAcceptedBefore(cutoff: number, limit: number): Promise<OrderRecord[]> {
+    const result = await this.pool.query<Row>(SQL_ABNORMAL_ACCEPTED_ORDERS, [cutoff, limit]);
+    return result.rows.map(mapOrder);
   }
 
   async listByCategoryConfidenceBelow(

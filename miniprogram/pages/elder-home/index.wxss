@@ -1,60 +1,105 @@
+/* 老人端：高对比度、大字号、大按钮（正文 ≥32rpx，按钮 ≥96rpx）。 */
 .elder__header {
-  padding: 24rpx 8rpx 32rpx;
+  padding: 32rpx 28rpx;
+  margin-bottom: 28rpx;
+  border-radius: 16rpx;
+  background: #b91c1c;
+  color: #ffffff;
 }
 
 .elder__title {
-  font-size: 56rpx;
+  font-size: 60rpx;
   font-weight: 700;
-  color: #1f2937;
+  color: #ffffff;
 }
 
 .elder__desc {
   margin-top: 16rpx;
-  font-size: 32rpx;
-  color: #6b7280;
+  font-size: 34rpx;
+  color: #fff5f5;
   line-height: 1.7;
 }
 
 .elder__empty {
   font-size: 40rpx;
-  font-weight: 600;
-  margin-bottom: 16rpx;
+  font-weight: 700;
+  color: #111827;
+  margin-bottom: 12rpx;
+}
+
+.elder__hint {
+  font-size: 32rpx;
+  color: #374151;
+  line-height: 1.7;
+}
+
+.elder-card {
+  border-left: 8rpx solid #b91c1c;
 }
 
 .elder-card__status {
   font-size: 48rpx;
   font-weight: 700;
-  color: #1d4ed8;
+  color: #b91c1c;
 }
 
 .elder-card__category {
   font-size: 36rpx;
+  color: #111827;
+  margin-top: 8rpx;
+}
+
+.elder-card__task {
+  font-size: 34rpx;
+  font-weight: 600;
+  color: #111827;
+  line-height: 1.5;
   margin-top: 8rpx;
 }
 
 .elder-card__time {
-  font-size: 32rpx;
-  color: #4b5563;
-  margin-top: 8rpx;
-}
-
-.elder-card__price {
-  font-size: 32rpx;
-  color: #6b7280;
+  font-size: 34rpx;
+  color: #374151;
   margin-top: 8rpx;
 }
 
 .elder-card--active {
-  border: 4rpx solid #1d4ed8;
+  border: 4rpx solid #b91c1c;
+  border-left-width: 8rpx;
+  background: #fff7f7;
 }
 
+/* 主操作：红底白字，高度不低于 96rpx */
 .elder__refresh {
-  font-size: 34rpx;
-  padding: 26rpx 0;
+  height: 96rpx;
+  line-height: 96rpx;
+  padding: 0;
+  margin-top: 32rpx;
+  font-size: 36rpx;
+  font-weight: 600;
+  color: #ffffff;
+  background: #b91c1c;
+  border-radius: 12rpx;
+  border: none;
 }
 
+.elder__refresh::after {
+  border: none;
+}
+
+/* 次要操作：白底红字，同样保证可点击高度 */
 .elder__switch {
-  font-size: 30rpx;
-  padding: 20rpx 0;
+  height: 96rpx;
+  line-height: 96rpx;
+  padding: 0;
   margin-top: 24rpx;
+  font-size: 34rpx;
+  color: #b91c1c;
+  background: #ffffff;
+  border: 2rpx solid #b91c1c;
+  border-radius: 12rpx;
+}
+
+.elder__switch::after {
+  border: none;
 }

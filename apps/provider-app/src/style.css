@@ -61,3 +61,64 @@ body { background: var(--bg); color: var(--text); font-size: 15px; }
 .order-head { display: flex; justify-content: space-between; align-items: center; }
 .empty { text-align: center; color: var(--muted); padding: 40px 0; }
 .error { color: var(--danger); font-size: 13px; margin-top: 8px; }
+
+.hall-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.hall-head h2 { margin: 0; font-size: 18px; flex: 1; }
+.hall-city { font-size: 12px; color: var(--muted); }
+.hall-region {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; margin-bottom: 12px; font-size: 13px; color: var(--muted);
+}
+.hall-region select {
+  flex: 1; max-width: 70%; padding: 8px 10px; border-radius: 8px;
+  border: 1px solid var(--border); background: #fff; color: var(--text);
+}
+
+/* 新订单 Toast 提醒 */
+.toast {
+  position: fixed; left: 50%; top: 70px; transform: translateX(-50%);
+  z-index: 50; max-width: 80%; padding: 10px 16px; border-radius: 10px;
+  background: rgba(31, 39, 51, 0.92); color: #fff; font-size: 14px;
+  text-align: center; box-shadow: 0 6px 20px rgba(20, 40, 80, 0.18);
+}
+.hall-card { cursor: pointer; }
+.hall-top { display: flex; justify-content: space-between; align-items: center; }
+.hall-loc {
+  font-size: 12px; color: var(--muted); max-width: 70%;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.hall-price { color: var(--danger); font-weight: 700; font-size: 18px; }
+.hall-main { display: flex; align-items: center; gap: 8px; margin: 8px 0 2px; }
+.hall-category { font-size: 18px; }
+/* 服务任务：订单卡片的核心信息，加粗展示 */
+.hall-task { font-size: 15px; font-weight: 600; color: var(--text); line-height: 1.5; margin-bottom: 2px; }
+.hall-tag {
+  font-size: 11px; background: #eef2fb; color: var(--primary);
+  padding: 2px 8px; border-radius: 999px;
+}
+.hall-tag.status { background: #eef0f4; color: var(--muted); }
+.hall-btn { margin-top: 10px; }
+
+.upload-box {
+  border: 2px dashed #c9d6f5;
+  border-radius: 12px;
+  padding: 22px 16px;
+  text-align: center;
+  color: var(--muted);
+  cursor: pointer;
+  background: #f8faff;
+}
+.upload-plus { display: block; font-size: 30px; line-height: 1; color: var(--primary); margin-bottom: 6px; }
+.thumb-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+.thumb {
+  position: relative; aspect-ratio: 1; border-radius: 10px;
+  overflow: hidden; background: #eef2fb;
+}
+.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.thumb-remove {
+  position: absolute; top: 4px; right: 4px; width: 22px; height: 22px;
+  border: none; border-radius: 50%; background: rgba(0, 0, 0, 0.55);
+  color: #fff; font-size: 14px; line-height: 1; cursor: pointer;
+}
+.address-link { color: var(--primary); text-decoration: underline; word-break: break-all; }
+.service-task { font-size: 15px; font-weight: 600; color: var(--text); line-height: 1.5; margin: 0 0 6px; }

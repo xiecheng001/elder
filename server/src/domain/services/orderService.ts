@@ -12,7 +12,7 @@ import {
 } from '../../infra/oss';
 import { resolveCompletionType, validateCompletion } from '../completion';
 import { AppError, badRequest, conflict, forbidden, notFound, StateTransitionError } from '../errors';
-import type { OrderMutation, OrderRecord } from '../order';
+import type { OrderMutation, OrderRecord, RiskLevel } from '../order';
 import { filterOrderForActor, filterOrderForOpsAsrReview, filterOrderForOpsList } from '../privacy';
 import { calcReferencePrice, evaluateOvertime, evaluateQuote, roundMoney } from '../pricing';
 import { computeCancelRefund, validateScheduleCreate } from '../schedule';
@@ -31,16 +31,67 @@ import type {
   PaymentStore,
   ProviderDirectory,
   ProviderSummary,
+  ReviewRecord,
+  ReviewStore,
   VirtualNumberPort,
 } from '../ports';
+
+/** 接单人无责拒单窗口：接单后 5 分钟内可取消并回滚抢单池。 */
+const PROVIDER_CANCEL_WINDOW_MS = 5 * 60 * 1000;
 
 /** 进入待接单超过 3 分钟仍无人接单，转人工派单（B-11）。 */
 const PENDING_ACCEPT_TIMEOUT_MS = 3 * 60 * 1000;
 
+/** 已接单超过 30 分钟仍未出发，进入运营异常预警看板。 */
+const ABNORMAL_ACCEPTED_TIMEOUT_MS = 30 * 60 * 1000;
+
+/** 到达打卡的城市级校验范围（用于识别明显跨城作弊）。 */
+const CITY_CHECK_BOUNDS: Array<{
+  keyword: string;
+  minLat: number;
+  maxLat: number;
+  minLng: number;
+  maxLng: number;
+}> = [
+  { keyword: '成都市', minLat: 30.0, maxLat: 31.5, minLng: 102.9, maxLng: 104.9 },
+  { keyword: '北京市', minLat: 39.4, maxLat: 41.1, minLng: 115.4, maxLng: 117.5 },
+  { keyword: '上海市', minLat: 30.6, maxLat: 31.9, minLng: 120.8, maxLng: 122.0 },
+];
+
+/** 到达弱信号告警阈值：低于 -80 dBm 只记录告警，不阻断打卡。 */
+const BLE_RSSI_WARN_THRESHOLD = -80;
+
+/** 到达打卡坐标；由接单人端定位后随 /arrive 提交。 */
+export interface ArriveCheckinLocation {
+  lat: number;
+  lng: number;
+}
+
+/** 基站信息（Android TelephonyManager / iOS 近似字段），仅城市名参与城市级比对。 */
+export interface NetworkCellInfo {
+  mcc?: string | number;
+  mnc?: string | number;
+  lac?: string | number;
+  cid?: string | number;
+  city?: string;
+}
+
+/** 到达打卡入参：GPS + BLE 物理在场 + 可选基站多源信息。 */
+export interface ArriveCheckinInput extends ArriveCheckinLocation {
+  /** BLE 是否已连接并成功读取验证令牌；非 true 一律拒绝 */
+  bleVerified: boolean;
+  /** 连接时的 RSSI（dBm） */
+  bleRssi: number;
+  networkCellInfo?: NetworkCellInfo;
+}
+
 export interface CreateOrderCommand {
-  elderId: string;
+  /** 子女为自己下单时可省略，服务端回填为当前用户 ID */
+  elderId?: string;
   category: OrderCategory;
   categoryConfidence: number;
+  /** 服务任务详情：子女填写的具体任务描述 */
+  serviceTask?: string;
   estimatedMinutes: number;
   difficulty: number;
   distanceKm: number;
@@ -60,6 +111,8 @@ export interface CreateOrderCommand {
   emergencyContact?: string;
   /** 来源设备事件 ID；唯一索引保证同一事件不重复成单 */
   deviceEventId?: string;
+  /** 来源手环 deviceId（由自动成单从设备事件带入，供到达 BLE 校验） */
+  elderDeviceId?: string;
 }
 
 export interface CompleteOrderCommand {
@@ -70,6 +123,15 @@ export interface CompleteOrderCommand {
   conditionNote?: string;
   itemPhoto?: string;
   completionPhoto?: string;
+  /** 通用证据 key 列表；至少一张，前端上传成功后回传 */
+  completionEvidence?: string[];
+}
+
+/** 子女评价：星级、标签与文字内容。 */
+export interface CreateReviewCommand {
+  rating: number;
+  tags?: string[];
+  content?: string;
 }
 
 export interface OrderServiceDeps {
@@ -78,6 +140,7 @@ export interface OrderServiceDeps {
   providers: ProviderDirectory;
   ops: OpsStore;
   payments: PaymentStore;
+  reviews: ReviewStore;
   oss: OssPort;
   payment: PaymentPort;
   virtualNumbers: VirtualNumberPort;
@@ -114,6 +177,10 @@ export class OrderService {
     if (actor.role !== 'CHILD') {
       return;
     }
+    // 自己给自己下的单无需绑定关系
+    if (elderId === actor.userId) {
+      return;
+    }
     const binding = await this.deps.bindings.find(elderId, actor.userId);
     if (!binding) {
       // Rule B-15: 未绑定老人不得查询/代下单
@@ -131,6 +198,10 @@ export class OrderService {
         }
         return;
       case 'CHILD': {
+        // 自己的订单（elderId === 当前用户）直接可见
+        if (order.elderId === actor.userId) {
+          return;
+        }
         const binding = await this.deps.bindings.find(order.elderId, actor.userId);
         if (!binding) {
           throw forbidden('ORDER_FORBIDDEN', '无权查看该订单');
@@ -179,6 +250,33 @@ export class OrderService {
         });
       }
     }
+    // 子女/老人/运营查看订单评价（一单一评）
+    if (actor.role === 'CHILD' || actor.role === 'ELDER' || actor.role === 'OPS') {
+      try {
+        const review = await this.deps.reviews.findByOrderId(order.id);
+        if (review) {
+          view.review = review;
+        }
+      } catch (error) {
+        this.deps.logger.warn('读取订单评价失败', {
+          orderId: order.id,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+    // 子女/老人/运营查看履约证据：把 object key 换成短期签名 URL
+    if (
+      (actor.role === 'CHILD' || actor.role === 'ELDER' || actor.role === 'OPS') &&
+      order.completionEvidence &&
+      order.completionEvidence.length > 0
+    ) {
+      view.completionEvidenceUrls = await Promise.all(
+        order.completionEvidence.map(async (objectKey) => {
+          const signed = await this.deps.oss.signedGetUrl(objectKey, 3600);
+          return { objectKey, url: signed.url };
+        }),
+      );
+    }
     return view;
   }
 
@@ -208,33 +306,57 @@ export class OrderService {
     if (actor.role !== 'CHILD' && actor.role !== 'ELDER' && actor.role !== 'OPS') {
       throw forbidden('ORDER_CREATE_FORBIDDEN', '当前角色不能创建订单');
     }
-    if (actor.role === 'CHILD' && input.notifiedElder !== true) {
-      // Rule G-22: 未勾选已告知老人禁止提交
+    const requestedElderId = input.elderId?.trim() || undefined;
+    // 子女不传 elderId 或传自己的 ID 时，视为“为自己下单”
+    const isSelfOrder =
+      actor.role === 'CHILD' &&
+      (requestedElderId === undefined || requestedElderId === actor.userId);
+    const elderId =
+      actor.role === 'CHILD'
+        ? isSelfOrder
+          ? actor.userId
+          : requestedElderId
+        : actor.role === 'ELDER'
+          ? requestedElderId ?? actor.userId
+          : requestedElderId;
+    if (!elderId) {
+      throw badRequest('ELDER_ID_REQUIRED', '缺少老人 ID');
+    }
+    if (actor.role === 'CHILD' && !isSelfOrder && input.notifiedElder !== true) {
+      // Rule G-22: 代下单必须勾选已告知老人；自己给自己下单无需告知
       throw badRequest('NOTIFIED_ELDER_REQUIRED', '代下单必须勾选已告知老人');
     }
     let childId: string | null = null;
     let voiceAuthorized = false;
     if (actor.role === 'CHILD') {
-      const binding = await this.deps.bindings.find(input.elderId, actor.userId);
-      if (!binding) {
-        throw forbidden('NOT_BOUND_TO_ELDER', '当前用户未绑定该老人');
-      }
       childId = actor.userId;
-      // Rule G-18: 语音授权以绑定关系为准，请求体不可伪造
-      voiceAuthorized = binding.voiceAuthorized;
+      if (isSelfOrder) {
+        voiceAuthorized = true;
+      } else {
+        const binding = await this.deps.bindings.find(elderId, actor.userId);
+        if (!binding) {
+          throw forbidden('NOT_BOUND_TO_ELDER', '当前用户未绑定该老人');
+        }
+        // Rule G-18: 语音授权以绑定关系为准，请求体不可伪造
+        voiceAuthorized = binding.voiceAuthorized;
+      }
     }
-    if (actor.role === 'ELDER' && actor.userId !== input.elderId) {
+    if (actor.role === 'ELDER' && actor.userId !== elderId) {
       throw forbidden('ORDER_FORBIDDEN', '老人只能为自己下单');
     }
 
-    const hasBinding = await this.deps.bindings.elderHasAnyBinding(input.elderId);
+    const hasBinding = isSelfOrder
+      ? true
+      : await this.deps.bindings.elderHasAnyBinding(elderId);
     const emergency = hasBinding
       ? null
       : await this.deps.providers.findEmergencyProvider(input.addressRegion ?? null);
     // Rule G-31: 无子女绑定时老人自付，并指定紧急联系人作为服务方
-    const paidBy: PaidBy = hasBinding
-      ? (input.paidBy ?? (childId ? 'CHILD' : 'ELDER'))
-      : 'ELDER';
+    const paidBy: PaidBy = isSelfOrder
+      ? 'CHILD'
+      : hasBinding
+        ? (input.paidBy ?? (childId ? 'CHILD' : 'ELDER'))
+        : 'ELDER';
     const serviceProvider = hasBinding
       ? null
       : emergency?.id ?? (input.emergencyContact ? `emergency:${input.emergencyContact}` : null);
@@ -277,22 +399,26 @@ export class OrderService {
     const order: OrderRecord = {
       id: `ord_${randomUUID()}`,
       deviceEventId: input.deviceEventId ?? null,
-      elderId: input.elderId,
+      elderDeviceId: input.elderDeviceId ?? null,
+      elderId,
       childId,
       providerId: serviceProvider,
       status: 'PENDING_PAY',
       category: input.category,
       categoryConfidence: input.categoryConfidence,
+      serviceTask: input.serviceTask?.trim() || null,
       priceRef,
       priceFinal,
       priceReason: quote.requiresReview ? (input.priceReason ?? null) : null,
       paidBy,
       elderAuthorizedVoice: voiceAuthorized,
-      notifiedElder: actor.role === 'CHILD' ? true : input.notifiedElder,
-      notifiedAt: actor.role === 'CHILD' ? now : null,
-      notifiedBy: actor.role === 'CHILD' ? actor.userId : null,
+      notifiedElder: actor.role === 'CHILD' ? !isSelfOrder : input.notifiedElder,
+      // 为自己下单不存在“告知老人”环节，相关字段保持为空
+      notifiedAt: actor.role === 'CHILD' && !isSelfOrder ? now : null,
+      notifiedBy: actor.role === 'CHILD' && !isSelfOrder ? actor.userId : null,
       completionType: null,
       completionEvidence: null,
+      completionNote: null,
       scheduleType: input.scheduleType,
       scheduledStartTime: input.scheduledStartTime ?? null,
       scheduledEndTime: input.scheduledEndTime ?? null,
@@ -350,7 +476,11 @@ export class OrderService {
   }
 
   /** 列表：子女看绑定老人的全部订单，服务方看自己的订单，运营看全部。 */
-  async listOrders(actor: Actor, requestedRole?: ActorRole): Promise<Record<string, unknown>[]> {
+  async listOrders(
+    actor: Actor,
+    requestedRole?: ActorRole,
+    city?: string,
+  ): Promise<Record<string, unknown>[]> {
     const role = requestedRole ?? actor.role;
     if (role !== actor.role && actor.role !== 'OPS') {
       throw forbidden('ROLE_FORBIDDEN', '无权以其他角色查询订单');
@@ -360,16 +490,19 @@ export class OrderService {
     switch (role) {
       case 'CHILD': {
         const bindings = await this.deps.bindings.listByChild(actor.userId);
-        orders = await this.deps.orders.listByElderIds(bindings.map((item) => item.elderId));
+        const elderIds = new Set(bindings.map((item) => item.elderId));
+        // 自己给自己下的单：受益人 elderId 就是当前用户
+        elderIds.add(actor.userId);
+        orders = await this.deps.orders.listByElderIds([...elderIds]);
         break;
       }
       case 'ELDER':
         orders = await this.deps.orders.listByElder(actor.userId);
         break;
       case 'PROVIDER': {
-        const assigned = await this.deps.orders.listByProvider(actor.userId);
+        const assigned = await this.deps.orders.listByProvider(actor.userId, city);
         // 抢单池：未指派且处于 PENDING_ACCEPT 的订单，仅展示区域级地址（B-23）
-        const pool = (await this.deps.orders.listPendingAccept(200)).filter(
+        const pool = (await this.deps.orders.listPendingAccept(200, city)).filter(
           (order) => order.providerId === null,
         );
         const seen = new Set(assigned.map((order) => order.id));
@@ -380,6 +513,13 @@ export class OrderService {
         orders = await this.deps.orders.listAll();
         break;
     }
+    const cityKeyword = city?.trim();
+    if (cityKeyword) {
+      // 区域派单：城市/区域关键字匹配地址，接单人默认只看自己所在区域
+      orders = orders.filter((order) =>
+        `${order.addressRegion ?? ''} ${order.addressFull ?? ''}`.includes(cityKeyword),
+      );
+    }
     return Promise.all(orders.map((order) => this.present(order, viewActor)));
   }
 
@@ -387,6 +527,89 @@ export class OrderService {
     const order = await this.orderOf(id);
     await this.assertCanView(actor, order);
     return this.present(order, actor);
+  }
+
+  /**
+   * 异常预警：已接单超过 30 分钟仍未出发（ACCEPTED）。
+   * @rule V2 异常预警看板
+   */
+  async listAbnormalOrders(actor: Actor): Promise<Record<string, unknown>[]> {
+    if (actor.role !== 'OPS') {
+      throw forbidden('OPS_REQUIRED', '仅运营可查看异常预警');
+    }
+    const now = this.now();
+    const cutoff = now - ABNORMAL_ACCEPTED_TIMEOUT_MS;
+    const rows = await this.deps.orders.listAbnormalAcceptedBefore(cutoff, 100);
+    return rows.map((order) => ({
+      ...filterOrderForOpsList(order),
+      providerId: order.providerId,
+      acceptedAt: order.acceptedAt,
+      stalledMinutes: order.acceptedAt
+        ? Math.max(0, Math.floor((now - order.acceptedAt) / 60000))
+        : 0,
+    }));
+  }
+
+  /** 运营提醒接单人尽快出发（通知 + 审计）。 */
+  async remindProvider(actor: Actor, id: string): Promise<{ ok: true }> {
+    if (actor.role !== 'OPS') {
+      throw forbidden('OPS_REQUIRED', '仅运营可提醒接单人');
+    }
+    const order = await this.orderOf(id);
+    if (order.status !== 'ACCEPTED') {
+      throw conflict('ORDER_NOT_ACCEPTED', '仅已接单未出发的订单可提醒');
+    }
+    await this.deps.notifications.send(id, 'PROVIDER_REMIND', {
+      orderId: id,
+      providerId: order.providerId,
+      message: '订单已接单较久，请尽快出发',
+    });
+    await this.audit(actor, 'ABNORMAL_REMIND', id, { providerId: order.providerId });
+    return { ok: true };
+  }
+
+  /** 运营强制取消异常订单（退款/释放虚拟号/通知）。 */
+  async forceCancelAbnormal(
+    actor: Actor,
+    id: string,
+    reason?: string,
+  ): Promise<Record<string, unknown>> {
+    if (actor.role !== 'OPS') {
+      throw forbidden('OPS_REQUIRED', '仅运营可强制取消');
+    }
+    const order = await this.orderOf(id);
+    if (order.status !== 'ACCEPTED') {
+      throw conflict('ORDER_NOT_ACCEPTED', '仅已接单未出发的订单可强制取消');
+    }
+    const now = this.now();
+    const updated = await this.deps.orders.transition(
+      id,
+      'CANCELLED',
+      { cancelledAt: now },
+      actor,
+      reason ?? 'ABNORMAL_FORCE_CANCEL',
+    );
+    if (order.isPaid) {
+      try {
+        await this.deps.payment.refund(
+          id,
+          roundMoney(order.priceFinal + order.appointmentFee),
+          'ABNORMAL_FORCE_CANCEL',
+        );
+      } catch (error) {
+        this.deps.logger.warn('异常订单强制取消失败', {
+          orderId: id,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+    await this.releaseVirtualNumber(id);
+    await this.audit(actor, 'ABNORMAL_FORCE_CANCEL', id, { reason: reason ?? null });
+    await this.deps.notifications.send(id, 'CANCELLED', {
+      orderId: id,
+      reason: reason ?? 'ABNORMAL_FORCE_CANCEL',
+    });
+    return this.present(updated, actor);
   }
 
   /**
@@ -854,12 +1077,220 @@ export class OrderService {
     return this.providerTransition(actor, id, 'DEPARTED', { departedAt: this.now() });
   }
 
-  async arriveOrder(actor: Actor, id: string): Promise<Record<string, unknown>> {
-    return this.providerTransition(actor, id, 'ARRIVED', { arrivedAt: this.now() });
+  /**
+   * 到达打卡：BLE 物理在场是硬门槛；RSSI 弱仅告警；基站城市与订单城市
+   * 明显不一致时标记 HIGH_RISK 并进入运营人工复核池。
+   * @rule B-23 打卡坐标落审计，便于异常追溯与轨迹风控
+   */
+  async arriveOrder(
+    actor: Actor,
+    id: string,
+    checkin: ArriveCheckinInput,
+  ): Promise<Record<string, unknown>> {
+    // 1) BLE 物理在场：接单人必须已连接手环并成功读取验证令牌
+    if (checkin.bleVerified !== true) {
+      throw badRequest('BLE_NOT_VERIFIED', '未检测到设备蓝牙信号，无法完成到达打卡');
+    }
+    const order = await this.orderOf(id);
+    // 2) 保留 GPS 城市级强校验（明显跨城直接拒绝）
+    this.assertArriveCity(order, checkin);
+
+    // 3) 弱信号只告警，不阻断打卡（阈值 -80 dBm）
+    if (checkin.bleRssi < BLE_RSSI_WARN_THRESHOLD) {
+      this.deps.logger.warn('BLE_RSSI_WEAK', {
+        orderId: id,
+        bleRssi: checkin.bleRssi,
+        threshold: BLE_RSSI_WARN_THRESHOLD,
+      });
+    }
+
+    // 4) 多源交叉验证：基站解析城市 vs 订单地址城市
+    const risk = this.evaluateArriveRisk(order, checkin);
+    const mutation: OrderMutation = { arrivedAt: this.now() };
+    if (risk.highRisk) {
+      mutation.riskLevel = 'HIGH_RISK';
+    }
+    const updated = await this.providerTransition(actor, id, 'ARRIVED', mutation);
+
+    // 5) 打卡证据落审计（含 BLE 与基站信息，便于事后复核）
+    await this.deps.ops.insertAudit({
+      actorId: actor.userId,
+      actorRole: actor.role,
+      action: 'ARRIVE_CHECKIN',
+      targetType: 'ORDER',
+      targetId: id,
+      details: {
+        lat: checkin.lat,
+        lng: checkin.lng,
+        addressRegion: order.addressRegion,
+        bleVerified: checkin.bleVerified,
+        bleRssi: checkin.bleRssi,
+        networkCellInfo: checkin.networkCellInfo ?? null,
+        riskLevel: risk.highRisk ? 'HIGH_RISK' : 'NORMAL',
+        riskReason: risk.reason,
+      },
+    });
+
+    // 6) 高风险订单进入运营人工复核池（source+refId 唯一，天然幂等）
+    if (risk.highRisk) {
+      await this.deps.ops.insertReview({
+        source: 'ARRIVE_RISK',
+        refId: id,
+        status: 'HIGH_RISK',
+        payload: {
+          orderId: id,
+          orderCity: risk.orderCity,
+          cellCity: risk.cellCity,
+          bleRssi: checkin.bleRssi,
+          networkCellInfo: checkin.networkCellInfo ?? null,
+        },
+      });
+      await this.deps.ops.insertAudit({
+        actorId: 'SYSTEM',
+        actorRole: 'SYSTEM',
+        action: 'ARRIVE_RISK_FLAGGED',
+        targetType: 'ORDER',
+        targetId: id,
+        details: { orderCity: risk.orderCity, cellCity: risk.cellCity },
+      });
+      this.deps.logger.warn('ARRIVE_RISK_HIGH', {
+        orderId: id,
+        orderCity: risk.orderCity,
+        cellCity: risk.cellCity,
+      });
+    }
+    return updated;
+  }
+
+  /**
+   * 多源风险判定（Mock）：仅当基站城市与订单城市都能识别且不一致时判高风险。
+   * 缺少任一城市信息时不误判，避免误伤。
+   */
+  private evaluateArriveRisk(
+    order: OrderRecord,
+    checkin: ArriveCheckinInput,
+  ): {
+    highRisk: boolean;
+    reason: string | null;
+    orderCity: string | null;
+    cellCity: string | null;
+  } {
+    const orderCity = this.detectCity(order.addressRegion ?? order.addressFull ?? '');
+    const cellCity = this.detectCity(checkin.networkCellInfo?.city ?? '');
+    if (orderCity && cellCity && orderCity !== cellCity) {
+      return { highRisk: true, reason: 'CELL_CITY_MISMATCH', orderCity, cellCity };
+    }
+    return { highRisk: false, reason: null, orderCity, cellCity };
+  }
+
+  /** 从文本中识别已知城市关键字；识别不到返回 null。 */
+  private detectCity(text: string): string | null {
+    if (!text) {
+      return null;
+    }
+    const matched = CITY_CHECK_BOUNDS.find((item) => text.includes(item.keyword));
+    return matched ? matched.keyword : null;
+  }
+
+  /** 订单城市已知时，校验打卡坐标是否落在该城市范围内。 */
+  private assertArriveCity(order: OrderRecord, location: ArriveCheckinLocation): void {
+    const region = order.addressRegion ?? order.addressFull ?? '';
+    const bounds = CITY_CHECK_BOUNDS.find((item) => region.includes(item.keyword));
+    if (!bounds) {
+      return;
+    }
+    const outOfRange =
+      location.lat < bounds.minLat ||
+      location.lat > bounds.maxLat ||
+      location.lng < bounds.minLng ||
+      location.lng > bounds.maxLng;
+    if (outOfRange) {
+      throw badRequest('ARRIVE_LOCATION_MISMATCH', '打卡位置与订单城市不一致，请开启定位后重试');
+    }
   }
 
   async startOrder(actor: Actor, id: string): Promise<Record<string, unknown>> {
     return this.providerTransition(actor, id, 'IN_SERVICE', { startedAt: this.now() });
+  }
+
+  /**
+   * 接单人无责拒单：接单后 5 分钟内可取消，订单回滚至抢单池。
+   * @rule V2 双向取消：取消原因写入事件流与审计，不计接单人违规
+   */
+  async cancelByProvider(actor: Actor, id: string, reason: string): Promise<Record<string, unknown>> {
+    if (actor.role !== 'PROVIDER') {
+      throw forbidden('ORDER_CANCEL_FORBIDDEN', '仅接单人可以取消订单');
+    }
+    const order = await this.orderOf(id);
+    await this.assertProviderOwner(actor, order);
+    if (order.status !== 'ACCEPTED') {
+      throw conflict('PROVIDER_CANCEL_NOT_ALLOWED', '当前状态不允许接单人取消');
+    }
+    if (this.now() - (order.acceptedAt ?? 0) > PROVIDER_CANCEL_WINDOW_MS) {
+      throw badRequest('PROVIDER_CANCEL_EXPIRED', '接单超过 5 分钟，无法无责取消');
+    }
+    const updated = await this.deps.orders.transition(
+      id,
+      'PENDING_ACCEPT',
+      {
+        providerId: null,
+        acceptedAt: null,
+        // 预约单回滚到待放号状态，避免预约时间被锁死
+        scheduleStatus: order.scheduleType === 'SCHEDULED' ? 'SCHEDULED' : 'PENDING_ACCEPT',
+      },
+      actor,
+      reason,
+    );
+    // 释放虚拟号，避免解绑后仍可回拨
+    await this.deps.payments.releaseVirtualNumber(id).catch(() => false);
+    await this.deps.notifications.send(id, 'PENDING_ACCEPT', {
+      orderId: id,
+      reason,
+      releasedBy: actor.userId,
+    });
+    await this.audit(actor, 'PROVIDER_CANCEL', id, { reason });
+    return this.present(updated, actor);
+  }
+
+  /**
+   * 子女评价：订单完成后一单一评。
+   * @rule V2 评价体系：rating 1-5，标签与文字可选
+   */
+  async reviewOrder(
+    actor: Actor,
+    id: string,
+    input: CreateReviewCommand,
+  ): Promise<ReviewRecord> {
+    if (actor.role !== 'CHILD') {
+      throw forbidden('ORDER_REVIEW_FORBIDDEN', '仅子女可评价订单');
+    }
+    const order = await this.orderOf(id);
+    await this.assertCanView(actor, order);
+    if (order.status !== 'COMPLETED') {
+      throw badRequest('REVIEW_NOT_ALLOWED', '订单完成后才能评价');
+    }
+    if (!order.providerId) {
+      throw badRequest('REVIEW_PROVIDER_MISSING', '订单缺少接单人，无法评价');
+    }
+    const existing = await this.deps.reviews.findByOrderId(id);
+    if (existing) {
+      throw conflict('REVIEW_EXISTS', '该订单已评价');
+    }
+    const review = await this.deps.reviews.insert({
+      id: `rev_${randomUUID()}`,
+      orderId: id,
+      providerId: order.providerId,
+      childId: order.childId ?? actor.userId,
+      rating: input.rating,
+      tags: input.tags ?? [],
+      content: input.content?.trim() || null,
+      createdAt: this.now(),
+    });
+    await this.audit(actor, 'ORDER_REVIEWED', id, {
+      reviewId: review.id,
+      rating: review.rating,
+    });
+    return review;
   }
 
   private async providerTransition(
@@ -903,10 +1334,21 @@ export class OrderService {
       });
     }
     const evidenceKeys = [
-      ...(input.reportPhotos ?? []),
-      input.itemPhoto,
-      input.completionPhoto,
-    ].filter((key): key is string => typeof key === 'string' && key.length > 0);
+      ...new Set(
+        [
+          ...(input.completionEvidence ?? []),
+          ...(input.reportPhotos ?? []),
+          input.itemPhoto,
+          input.completionPhoto,
+        ].filter((key): key is string => typeof key === 'string' && key.length > 0),
+      ),
+    ];
+    if (evidenceKeys.length === 0) {
+      // 显式兜底：无论完成类型，至少上传一张现场凭证
+      throw new AppError(400, 'COMPLETION_EVIDENCE_MISSING', '请至少上传一张完成凭证', {
+        missing: ['completionEvidence'],
+      });
+    }
     const now = this.now();
     const updated = await this.deps.orders.transition(
       id,
@@ -914,6 +1356,7 @@ export class OrderService {
       {
         completionType,
         completionEvidence: evidenceKeys,
+        completionNote: input.conditionNote ?? null,
         finishedAt: now,
         actualMinutes: input.actualMinutes ?? null,
       },

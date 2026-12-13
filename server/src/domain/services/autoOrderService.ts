@@ -176,6 +176,8 @@ export class AutoOrderService {
         // Rule G-18: 语音仅落对象 key，子女可见性由订单授权位与绑定关系决定
         audioRef: event.audioRef ?? undefined,
         deviceEventId: event.eventId,
+        // 到达打卡需要按 deviceId 匹配手环广播
+        elderDeviceId: event.deviceId,
       },
     );
     const orderId = String(created.id);

@@ -8,10 +8,12 @@
  * @rule G-12 凭据不硬编码，APN 从 NVS 配置读取
  *
  * 设备端为真实 Air780E 实现：UART1（TX=GPIO5/RX=GPIO6，115200）+ PWRKEY(GPIO43)
- * 高脉冲 1.5s 开机，2s 后发 AT 校验连通性。主机测试（HOST_TEST）强制走模拟分支，
+ * 低脉冲 1.5s 开机，2s 后发 AT 校验连通性。主机测试（HOST_TEST）强制走模拟分支，
  * 按真实流程打印 AT 步骤与状态迁移，可注入 log/delay 钩子。
  */
 
+#include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "app/error_codes.h"
@@ -59,6 +61,12 @@ error_code_t modem_4g_init(modem_4g_t *modem, const modem_4g_config_t *config, c
 /** 拉 PWRKEY 上电并等待 AT 就绪（模拟实现打印步骤） */
 error_code_t modem_4g_power_on(modem_4g_t *modem);
 
+/**
+ * @brief 完整 4G 联网：CPIN -> CSQ -> CREG -> CGATT -> CSTT -> CIICR -> CIFSR。
+ *        成功后状态为 PDP_ACTIVE；失败打印模块原始响应并返回 NETWORK。
+ */
+error_code_t modem_connect_network(modem_4g_t *modem);
+
 /** AT 拨号 + PDP 激活（AT+CGDCONT / ATD*99***1#）；APN 非法返回参数错误 */
 error_code_t modem_4g_dial(modem_4g_t *modem);
 
@@ -73,3 +81,35 @@ error_code_t modem_4g_reset(modem_4g_t *modem);
 
 /** 状态名，用于日志与测试断言 */
 const char *modem_4g_state_name(modem_4g_state_t state);
+
+/* ---------------- MQTT（AT 指令） ---------------- */
+
+/**
+ * @brief 通过模组 AT 指令发布一条 MQTT 消息（QoS1 短连接）。
+ *
+ * 流程：MCONFIG -> MIPSTART -> MCONNECT -> MPUB -> MDISCONNECT。
+ * broker/账号默认使用编译期宏（comm/modem_4g.c 内），后端对接时替换宏或改配置。
+ *
+ * @param topic        MQTT 主题，如 v1/devices/<deviceId>/events
+ * @param json_payload 事件 JSON（内部会做 AT 字符串转义）
+ * @return ERROR_CODE_NONE 收到 PUBACK/OK；ERROR_CODE_NETWORK 任一步失败
+ */
+error_code_t modem_mqtt_publish(const char *topic, const char *json_payload);
+
+/* ---------------- HTTP 上传所需的 AT 原语 ---------------- */
+
+/**
+ * @brief 发送一条 AT 指令并等待期望响应（自动追加 CRLF）。
+ * @param out 非 NULL 时拷贝完整响应（CR/LF 已替换为空格）
+ */
+bool modem_at_send(const char *cmd, const char *expect, uint32_t timeout_ms, char *out,
+                   size_t out_size);
+
+/** @brief 等待响应中出现 expect（用于 HTTPACTION 等 URC），不发送任何数据。 */
+bool modem_at_wait_for(const char *expect, uint32_t timeout_ms, char *out, size_t out_size);
+
+/** @brief 丢弃接收环形缓冲中的残留数据。 */
+void modem_at_flush_input(void);
+
+/** @brief 原始字节写入 UART（HTTPDATA 的文件体阶段）。 */
+bool modem_at_write_raw(const void *data, size_t len);

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { api, type Order } from '../api';
+import { orderStatusText } from '../utils/format';
 
 const orders = ref<Order[]>([]);
 const loading = ref(true);
@@ -49,7 +50,11 @@ onMounted(load);
 
     <el-card shadow="never" header="各状态订单分布">
       <el-descriptions :column="3" border>
-        <el-descriptions-item v-for="(count, status) in statusCount" :key="status" :label="status">
+        <el-descriptions-item
+          v-for="(count, status) in statusCount"
+          :key="status"
+          :label="orderStatusText(status)"
+        >
           {{ count }}
         </el-descriptions-item>
       </el-descriptions>

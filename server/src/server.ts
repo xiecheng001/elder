@@ -10,6 +10,7 @@ import { PgDeviceBindingRepository } from './infra/db/repos/deviceBindingRepo';
 import { PgDeviceEventRepository } from './infra/db/repos/deviceEventRepo';
 import { PgOpsRepository, PgPaymentSupport } from './infra/db/repos/opsRepo';
 import { PgOrderRepository } from './infra/db/repos/orderRepo';
+import { PgReviewRepository } from './infra/db/repos/reviewRepo';
 import { MockIntentClassifier } from './infra/classifier';
 import { createLogger } from './infra/logger';
 import { DeviceEventConsumer } from './infra/mqtt/consumer';
@@ -36,6 +37,7 @@ async function main(): Promise<void> {
   const redis = createRedisKv(config.redisUrl);
 
   const orders = new PgOrderRepository(pool);
+  const reviews = new PgReviewRepository(pool);
   const bindings = new PgBindingRepository(pool);
   const ops = new PgOpsRepository(pool);
   const paymentSupport = new PgPaymentSupport(pool);
@@ -69,6 +71,7 @@ async function main(): Promise<void> {
     providers: bindings,
     ops,
     payments: paymentSupport,
+    reviews,
     oss,
     payment,
     virtualNumbers,
@@ -136,6 +139,7 @@ async function main(): Promise<void> {
     // 能力开关交给 createApp 判断环境：生产环境只记录拒绝挂载日志，绝不暴露 Mock 入口
     mockPayEnabled: true,
     mockDeviceEnabled: true,
+    oss,
     nodeEnv: config.nodeEnv,
     logger: appLogger,
   });

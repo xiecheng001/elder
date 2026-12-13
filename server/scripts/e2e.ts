@@ -11,6 +11,7 @@ import { PgDeviceBindingRepository } from '../src/infra/db/repos/deviceBindingRe
 import { PgDeviceEventRepository } from '../src/infra/db/repos/deviceEventRepo';
 import { PgOpsRepository, PgPaymentSupport } from '../src/infra/db/repos/opsRepo';
 import { PgOrderRepository } from '../src/infra/db/repos/orderRepo';
+import { PgReviewRepository } from '../src/infra/db/repos/reviewRepo';
 import { createLogger } from '../src/infra/logger';
 import { DeviceEventConsumer } from '../src/infra/mqtt/consumer';
 import { MemoryMqttTransport } from '../src/infra/mqtt/transport';
@@ -119,6 +120,7 @@ async function main(): Promise<void> {
   logger.info('迁移完成', { applied });
 
   const orders = new PgOrderRepository(pool);
+  const reviews = new PgReviewRepository(pool);
   const bindings = new PgBindingRepository(pool);
   const ops = new PgOpsRepository(pool);
   const paymentSupport = new PgPaymentSupport(pool);
@@ -138,6 +140,7 @@ async function main(): Promise<void> {
     providers: bindings,
     ops,
     payments: paymentSupport,
+    reviews,
     oss,
     payment,
     virtualNumbers,
@@ -285,7 +288,7 @@ async function main(): Promise<void> {
     );
     assert(acceptAgain.status === 409, `重复接单应 409，实际 ${acceptAgain.status}`);
 
-    for (const step of ['depart', 'arrive', 'start']) {
+    for (const step of ['depart', 'start']) {
       const stepRes = await call(
         baseUrl,
         `/api/v1/orders/${orderId}/${step}`,
@@ -295,6 +298,16 @@ async function main(): Promise<void> {
       );
       assert(stepRes.status === 200, `${step} HTTP ${stepRes.status}`);
     }
+
+    // 到达打卡：BLE 物理在场为硬门槛（固件 GATT 已读取验证令牌）
+    const arriveRes = await call(
+      baseUrl,
+      `/api/v1/orders/${orderId}/arrive`,
+      'POST',
+      { lat: 31.2304, lng: 104.0665, bleVerified: true, bleRssi: -60 },
+      bearer(providerToken),
+    );
+    assert(arriveRes.status === 200, `arrive HTTP ${arriveRes.status}`);
 
     const presignRes = await call(
       baseUrl,

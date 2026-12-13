@@ -9,7 +9,8 @@ import { StateTransitionError } from './errors';
 export const ORDER_TRANSITIONS: Readonly<Record<OrderStatus, readonly OrderStatus[]>> = {
   PENDING_PAY: ['PENDING_ACCEPT', 'CANCELLED'],
   PENDING_ACCEPT: ['ACCEPTED', 'CANCELLED', 'EXCEPTION'],
-  ACCEPTED: ['DEPARTED', 'CANCELLED', 'EXCEPTION'],
+  // 双向取消：接单人 5 分钟内无责拒单，订单回滚到抢单池
+  ACCEPTED: ['DEPARTED', 'CANCELLED', 'EXCEPTION', 'PENDING_ACCEPT'],
   DEPARTED: ['ARRIVED', 'CANCELLED', 'EXCEPTION'],
   ARRIVED: ['IN_SERVICE', 'CANCELLED', 'EXCEPTION'],
   IN_SERVICE: ['PENDING_CONFIRM', 'EXCEPTION'],

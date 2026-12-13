@@ -116,6 +116,12 @@ static void finish_and_upload(call_flow_t *flow, int64_t now_ms, recorder_stop_r
     FLOW_LOG("State -> UPLOADING");
     notify_prompt(flow, CALL_PROMPT_RECORDED_SENDING);
     if (flow->ops.on_upload != NULL) {
+        /*
+         * Task 3 上传契约：应用层 on_upload 必须按序执行
+         *   1) modem_mqtt_publish() 上报 CALL_TRIGGERED 事件；
+         *   2) upload_file_via_http() 上传录音分片（失败保留文件待补传）；
+         *   3) call_flow_upload_done(success)，失败时由本状态机播报“网络不可用”。
+         */
         flow->ops.on_upload(flow->ops.ctx);
     }
 }
