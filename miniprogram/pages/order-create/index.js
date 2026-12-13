@@ -1,9 +1,15 @@
 /**
- * 子女代下单。
+ * 下单页（子女代下单 / 子女为自己下单 / 老人自助下单）。
+ * 三种模式：
+ *   1) 为长辈下单（默认）：需选择已绑定长辈、勾选已告知老人；
+ *   2) 为自己下单（子女）：隐藏长辈选择与告知勾选，elderId 省略由服务端回填；
+ *   3) mode=elder（老人自助）：隐藏 Tab 与复杂参数，固定为自己下单、老人自付。
+ *
  * 关键约束：
- * 1) 「已告知老人」未勾选时提交按钮禁用（M-13/G-22）；
+ * 1) 「已告知老人」未勾选时提交按钮禁用（M-13/G-22），仅代下单模式适用；
  * 2) 立即/预约切换，预约需未来且 ≤30 天，预约费默认 0、上限 20 明示（M-18/G-32/G-36）；
- * 3) 出价相对参考价 ±5%，超出必须填写理由并提示进入审核（M-14/G-21）。
+ * 3) 出价相对参考价 ±5%，超出必须填写理由并提示进入审核（M-14/G-21）；
+ * 4) 老人自助模式隐藏出价/时长/备注，按参考价自动下单并由老人支付。
  *
  * @rule M-13 代下单必须确认已告知老人
  * @rule M-14 出价 ±5%
@@ -13,7 +19,7 @@
  * @rule G-32 预约需在未来且不超过 30 天
  * @rule G-36 预约费默认 0、上限 20
  */
-import { ensureRole, ROLE } from '../../utils/auth.js';
+import { ensureRole, getRole, ROLE } from '../../utils/auth.js';
 import { listBindings } from '../../services/elder.js';
 import { createOrder, getOrder } from '../../services/order.js';
 import { ORDER_CATEGORY } from '../../utils/contracts/enums.js';
@@ -67,7 +73,14 @@ Page({
     isReschedule: false,
     rescheduleOrderId: '',
 
+    // 下单模式：elder=为长辈下单，self=为自己下单；elderMode 为老人自助入口
+    elderMode: false,
+    hideTabs: false,
+    orderMode: 'elder',
+    selfOrder: false,
+
     elders: [],
+    eldersLoaded: false,
     elderIndex: 0,
     elderName: '',
     categories: ORDER_CATEGORY,
@@ -103,7 +116,12 @@ Page({
   },
 
   onLoad(options) {
-    if (!ensureRole(ROLE.CHILD)) return;
+    const elderMode = options.mode === 'elder';
+    // 老人自助入口只允许 ELDER；其余入口仍限子女
+    if (!ensureRole(elderMode ? [ROLE.ELDER] : [ROLE.CHILD])) return;
+    if (elderMode) {
+      wx.setNavigationBarTitle({ title: '找人帮忙' });
+    }
 
     const today = new Date();
     const maxDate = new Date(today.getTime() + MAX_SCHEDULE_DAYS * 24 * 60 * 60 * 1000);
@@ -115,17 +133,32 @@ Page({
       date: dateText(defaultDate),
       isReschedule: !!options.orderId,
       rescheduleOrderId: options.orderId || '',
+      elderMode,
+      hideTabs: elderMode,
+      selfOrder: elderMode,
+      orderMode: elderMode ? 'self' : 'elder',
     });
 
     if (options.orderId) {
       this.loadForReschedule(options.orderId);
     } else {
-      this.loadElders();
+      if (!elderMode) {
+        this.loadElders();
+      }
       this.refreshQuote();
     }
   },
 
+  onShow() {
+    // 从绑定页返回后自动刷新长辈列表（首次 onLoad 已在加载时不重复请求）
+    if (this.data.isReschedule || this.data.selfOrder) return;
+    if (!this.data.eldersLoaded && !this.data.loadingElders) {
+      this.loadElders();
+    }
+  },
+
   async loadElders() {
+    this.setData({ loadingElders: true });
     try {
       const list = await listBindings();
       const elders = (list || []).map((item) => ({
@@ -134,12 +167,13 @@ Page({
       }));
       this.setData({
         elders,
+        eldersLoaded: true,
         elderIndex: 0,
         elderName: elders.length ? elders[0].name : '',
         loadingElders: false,
       });
     } catch (err) {
-      this.setData({ elders: [], loadingElders: false });
+      this.setData({ elders: [], eldersLoaded: true, loadingElders: false });
     }
   },
 
@@ -170,14 +204,31 @@ Page({
     }
   },
 
+  /** Tab：为长辈下单 / 为自己下单 */
+  onOrderMode(e) {
+    const mode = e.currentTarget.dataset.mode;
+    if (!mode || mode === this.data.orderMode) return;
+    const selfOrder = mode === 'self';
+    this.setData({
+      orderMode: mode,
+      selfOrder,
+    });
+    if (!selfOrder && !this.data.eldersLoaded) {
+      this.loadElders();
+    }
+    this.refreshQuote();
+  },
+
   onElderChange(e) {
     const elderIndex = Number(e.detail.value);
     const elder = this.data.elders[elderIndex] || {};
     this.setData({ elderIndex, elderName: elder.name || '' });
   },
 
-  onCategoryChange(e) {
-    const index = Number(e.detail.value);
+  /** 服务类别：大按钮网格，老人端使用更大字号 */
+  onCategoryTap(e) {
+    const index = Number(e.currentTarget.dataset.index);
+    if (!Number.isInteger(index)) return;
     this.setData({ categoryIndex: index });
     this.refreshQuote();
   },
@@ -270,6 +321,8 @@ Page({
   },
 
   goBind() {
+    // 返回时 onShow 会重新拉取绑定列表
+    this.setData({ eldersLoaded: false });
     wx.navigateTo({ url: '/pages/bind/index' });
   },
 
@@ -298,18 +351,22 @@ Page({
       return;
     }
 
-    // 为什么拦截：未告知老人不得代下单（G-22/M-13），按钮已禁用，这里再做一次防御。
-    if (!this.data.notifiedElder) {
-      wx.showToast({ title: '请先勾选「已告知老人」', icon: 'none' });
-      return;
+    const selfOrder = this.data.selfOrder;
+    const elderRole = getRole() === ROLE.ELDER;
+
+    // 代下单：必须已绑定长辈并勾选「已告知老人」（G-22/M-13）
+    if (!selfOrder) {
+      if (!this.data.elders.length) {
+        wx.showToast({ title: '请先绑定长辈', icon: 'none' });
+        return;
+      }
+      if (!this.data.notifiedElder) {
+        wx.showToast({ title: '请先勾选「已告知老人」', icon: 'none' });
+        return;
+      }
     }
 
-    if (!this.data.elders.length) {
-      wx.showToast({ title: '请先绑定老人', icon: 'none' });
-      return;
-    }
-
-    const elder = this.data.elders[this.data.elderIndex];
+    const elder = this.data.elders[this.data.elderIndex] || {};
     const category = this.data.categories[this.data.categoryIndex];
 
     let schedule = null;
@@ -321,11 +378,14 @@ Page({
         return;
       }
       schedule = result;
-      appointmentFee = Number(this.data.appointmentFee || 0);
-      // 为什么拦截：预约费默认 0、上限 20，超出不允许提交（G-36）。
-      if (!Number.isFinite(appointmentFee) || appointmentFee < 0 || appointmentFee > APPOINTMENT_FEE_MAX) {
-        wx.showToast({ title: '预约服务费需在 0 ~ 20 元之间', icon: 'none' });
-        return;
+      // 老人自助模式简化流程，不展示预约费
+      if (!this.data.elderMode) {
+        appointmentFee = Number(this.data.appointmentFee || 0);
+        // 为什么拦截：预约费默认 0、上限 20，超出不允许提交（G-36）。
+        if (!Number.isFinite(appointmentFee) || appointmentFee < 0 || appointmentFee > APPOINTMENT_FEE_MAX) {
+          wx.showToast({ title: '预约服务费需在 0 ~ 20 元之间', icon: 'none' });
+          return;
+        }
       }
     }
 
@@ -338,7 +398,7 @@ Page({
     const outOfRange = isOutOfBidRange(bidValue, this.data.priceRef);
     const reason = String(this.data.bidReason || '').trim();
     // 为什么拦截：超出参考价 ±5% 必须说明理由，服务端据此进入审核（G-21/M-14）。
-    if (outOfRange && !reason) {
+    if (!this.data.elderMode && outOfRange && !reason) {
       wx.showToast({ title: '超出参考价 ±5%，请填写调价理由', icon: 'none' });
       this.setData({ bidOutOfRange: true });
       return;
@@ -346,25 +406,32 @@ Page({
 
     // 严格对齐后端 createOrderSchema（.strict()），未知字段会被 400 拒绝。
     const payload = {
-      elderId: elder.id,
       category,
       categoryConfidence: 1,
       serviceTask: String(this.data.serviceTask || '').trim() || undefined,
       estimatedMinutes: this.data.durationMinutes,
       difficulty: 1,
       distanceKm: 0,
-      paidBy: 'CHILD',
-      notifiedElder: true,
+      // 老人自助 → 老人支付；子女两种模式均子女支付
+      paidBy: elderRole ? 'ELDER' : 'CHILD',
       scheduleType: this.data.scheduleType,
       priceFinal: bidValue,
-      childNote: String(this.data.note || '').trim(),
     };
+
+    if (!selfOrder) {
+      payload.elderId = elder.id;
+      payload.notifiedElder = true;
+    }
+    if (!this.data.elderMode) {
+      const note = String(this.data.note || '').trim();
+      if (note) payload.childNote = note;
+    }
     if (schedule) {
       payload.scheduledStartTime = schedule.start;
       payload.scheduledEndTime = schedule.end;
       payload.appointmentFee = appointmentFee;
     }
-    if (outOfRange) {
+    if (!this.data.elderMode && outOfRange) {
       payload.priceReason = reason;
     }
 

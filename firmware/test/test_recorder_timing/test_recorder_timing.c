@@ -1,9 +1,9 @@
-/**
+﻿/**
  * @file test_recorder_timing.c
  * @brief 录音时长/静音/取消窗口/分片阈值单测（SubTask 8.2）。
  */
 
-#include "app/recorder_timing.h"
+#include "domain/recorder_timing.h"
 #include "unity.h"
 
 static recorder_timing_t timing;

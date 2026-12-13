@@ -1,0 +1,160 @@
+<view class="container provision">
+  <view class="prov-tabs">
+    <view
+      class="prov-tabs__item {{tab === 'ap' ? 'prov-tabs__item--active' : ''}}"
+      data-tab="ap"
+      bindtap="onTab"
+    >AP 热点配网（推荐）</view>
+    <view
+      class="prov-tabs__item {{tab === 'ble' ? 'prov-tabs__item--active' : ''}}"
+      data-tab="ble"
+      bindtap="onTab"
+    >蓝牙配网</view>
+  </view>
+
+  <!-- ================= AP 热点配网 ================= -->
+  <block wx:if="{{tab === 'ap'}}">
+    <view class="card">
+      <view class="section__title">操作步骤</view>
+      <view class="step">
+        <view class="step__index">1</view>
+        <view class="step__text">
+          请前往手机系统设置 → WLAN，连接热点
+          <text class="step__strong">ElderCall-XXXX</text>（密码为空）。
+        </view>
+      </view>
+      <view class="step">
+        <view class="step__index">2</view>
+        <view class="step__text">
+          连上热点后如若不跳转到连接页面，需回到本页在下方输入家里的 Wi-Fi 名称和密码。
+        </view>
+      </view>
+      <view class="field__hint">
+        提示：热点连上后若系统提示「无互联网连接」，请选择「保持连接」；
+        部分安卓机型需暂时关闭移动数据，避免请求走流量。
+      </view>
+    </view>
+
+    <view class="card">
+      <view class="section__title">填写家庭 Wi-Fi</view>
+
+      <view class="field">
+        <view class="field__label">Wi-Fi 名称（SSID）</view>
+        <view class="field__control" bindtap="onFocusSsid">
+          <input
+            class="input"
+            value="{{apSsid}}"
+            focus="{{isSsidFocus}}"
+            adjust-position="{{true}}"
+            cursor-spacing="20"
+            placeholder="例如：HOME-2.4G（仅支持 2.4GHz）"
+            bindinput="onApSsidInput"
+          />
+        </view>
+      </view>
+
+      <view class="field">
+        <view class="field__label">Wi-Fi 密码</view>
+        <view class="pwd-row">
+          <view class="pwd-row__field" bindtap="onFocusPwd">
+            <input
+              class="input"
+              password="{{!showPassword}}"
+              value="{{apPassword}}"
+              focus="{{isPwdFocus}}"
+              adjust-position="{{true}}"
+              cursor-spacing="20"
+              placeholder="开放网络可留空"
+              bindinput="onApPasswordInput"
+            />
+          </view>
+          <view class="pwd-row__toggle" catchtap="onTogglePassword">
+            {{showPassword ? '隐藏' : '显示'}}
+          </view>
+        </view>
+        <view class="field__hint">密码只发送给设备，不会上传服务器。</view>
+      </view>
+    </view>
+
+    <button
+      class="btn btn--primary provision__submit"
+      disabled="{{apSending}}"
+      bindtap="onSendAp"
+    >{{apSending ? '发送中…' : '发送配置并连接'}}</button>
+
+    <view wx:if="{{apError}}" class="provision__error">{{apError}}</view>
+    <view wx:if="{{apSuccess}}" class="provision__success">
+      配置已发送。请回到手机系统设置，重新连接家里的 Wi-Fi「{{apSsid}}」。
+    </view>
+  </block>
+
+  <!-- ================= 蓝牙配网 ================= -->
+  <block wx:else>
+    <view class="provision__warning">
+      注意：蓝牙搜索需手机开启定位权限，微信开发者工具无法调试，请务必使用真机预览。
+    </view>
+
+    <view class="card">
+      <view class="row-between">
+        <view class="section__title">1. 选择设备</view>
+        <view class="provision__rescan" bindtap="onRescan">重新扫描</view>
+      </view>
+
+      <view wx:if="{{scanning}}" class="muted provision__scanning">正在扫描 ElderCall- 设备…</view>
+      <view wx:if="{{!devices.length}}" class="muted provision__empty">
+        未发现设备。请确认设备已上电且处于配网模式（BLE 广播），靠近手机后重试。
+      </view>
+
+      <view
+        wx:for="{{devices}}"
+        wx:key="deviceId"
+        class="device {{deviceId === item.deviceId ? 'device--active' : ''}}"
+        data-id="{{item.deviceId}}"
+        bindtap="onSelectDevice"
+      >
+        <view class="device__main">
+          <view class="device__name">{{item.name}}</view>
+          <view class="device__id">{{item.deviceId}}</view>
+        </view>
+        <view class="device__rssi">{{item.rssi}} dBm</view>
+      </view>
+    </view>
+
+    <view class="card">
+      <view class="section__title">2. 填写家庭 Wi-Fi</view>
+
+      <view class="field">
+        <view class="field__label">Wi-Fi 名称（SSID）</view>
+        <input
+          class="input"
+          value="{{ssid}}"
+          placeholder="例如：HOME-2.4G（仅支持 2.4GHz）"
+          bindinput="onSsidInput"
+        />
+      </view>
+
+      <view class="field">
+        <view class="field__label">Wi-Fi 密码</view>
+        <input
+          class="input"
+          password
+          value="{{password}}"
+          placeholder="开放网络可留空"
+          bindinput="onPasswordInput"
+        />
+        <view class="field__hint">密码只通过蓝牙写入设备，不会上传服务器。</view>
+      </view>
+    </view>
+
+    <button
+      class="btn btn--primary provision__submit"
+      disabled="{{connecting || !deviceId || !ssid}}"
+      bindtap="onConnect"
+    >{{connecting ? '配网中…' : '连接并配网'}}</button>
+
+    <view wx:if="{{errorText}}" class="provision__error">{{errorText}}</view>
+    <view wx:if="{{resultState === 'success'}}" class="provision__success">
+      配网成功，设备正在重启并连接 Wi-Fi…
+    </view>
+  </block>
+</view>

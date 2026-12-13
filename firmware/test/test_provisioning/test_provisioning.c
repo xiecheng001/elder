@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @file test_provisioning.c
  * @brief 配网单测：NVS 空配置进入 CLI、写入可读回、日志脱敏（SubTask 8.5）。
  */
@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "comm/provisioning.h"
+#include "service/provisioning.h"
 #include "unity.h"
 
 #define KV_MAX 12

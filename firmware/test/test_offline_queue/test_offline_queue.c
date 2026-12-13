@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @file test_offline_queue.c
  * @brief 离线队列单测：落盘/重复 eventId 去重/补传类型改写（SubTask 8.4）。
  */
@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "comm/offline_queue.h"
+#include "domain/offline_queue.h"
 #include "unity.h"
 
 #define SLOT_COUNT 8

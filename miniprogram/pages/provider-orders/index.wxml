@@ -1,4 +1,19 @@
 <view class="container">
+  <view class="user-bar" bindtap="onProfile">
+    <image
+      wx:if="{{profile.avatarUrl}}"
+      class="user-bar__avatar"
+      src="{{profile.avatarUrl}}"
+      mode="aspectFill"
+    />
+    <view wx:else class="user-bar__avatar user-bar__avatar--text">{{profile.avatarText}}</view>
+    <view class="user-bar__meta">
+      <view class="user-bar__name">{{profile.nickname}}</view>
+      <view class="user-bar__role">{{profile.roleLabel}}</view>
+    </view>
+    <view class="user-bar__arrow">›</view>
+  </view>
+
   <view class="notice">
     接单大厅仅展示类别、区域、费用等履约必需信息。语音、文字摘要与子女备注不会提供给接单人。
   </view>
@@ -15,7 +30,6 @@
     <button class="btn btn--ghost provider-actions__item" disabled="{{locating}}" bindtap="onReportLocation">
       {{locating ? '定位中…' : '上报当前位置'}}
     </button>
-    <button class="btn btn--ghost provider-actions__item" bindtap="onSwitchRole">切换角色</button>
   </view>
 
   <view wx:if="{{loading}}" class="card muted">加载中…</view>

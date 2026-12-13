@@ -189,3 +189,59 @@ export function goHome(role) {
   const target = ROLE_HOME[role || getSession().role] || '/pages/role/index';
   wx.reLaunch({ url: target });
 }
+
+const PROFILE_NAME_KEY = 'profile_nickname';
+const PROFILE_AVATAR_KEY = 'profile_avatar';
+
+/**
+ * 个人展示信息（头像/昵称/当前身份）。
+ * 昵称与头像只存本地展示缓存，不含手机号等隐私字段（M-10）。
+ */
+export function getProfileDisplay() {
+  const role = getSession().role;
+  const roleLabel = ROLE_LABEL[role] || '访客';
+  let nickname = '';
+  let avatarUrl = '';
+  try {
+    nickname = wx.getStorageSync(PROFILE_NAME_KEY) || '';
+    avatarUrl = wx.getStorageSync(PROFILE_AVATAR_KEY) || '';
+  } catch (err) {
+    console.warn('[auth] 读取个人资料失败', err);
+  }
+  return {
+    role,
+    roleLabel,
+    nickname: nickname || `${roleLabel}用户`,
+    avatarUrl,
+    avatarText: roleLabel.slice(0, 1),
+  };
+}
+
+/** 保存个人展示信息（部分字段） */
+export function saveProfile(patch) {
+  try {
+    if (patch && typeof patch.nickname === 'string') {
+      wx.setStorageSync(PROFILE_NAME_KEY, patch.nickname.slice(0, 20));
+    }
+    if (patch && typeof patch.avatarUrl === 'string') {
+      wx.setStorageSync(PROFILE_AVATAR_KEY, patch.avatarUrl);
+    }
+  } catch (err) {
+    console.warn('[auth] 保存个人资料失败', err);
+  }
+}
+
+/** 除当前角色外的其他身份（切换身份 ActionSheet 使用） */
+export function getOtherRoles() {
+  const current = getSession().role;
+  return [ROLE.CHILD, ROLE.ELDER, ROLE.PROVIDER].filter((role) => role !== current);
+}
+
+/**
+ * 切换身份：重新登录并回到目标角色首页。
+ * @param {'CHILD'|'ELDER'|'PROVIDER'} role
+ */
+export async function switchRole(role) {
+  await login(role);
+  goHome(role);
+}

@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @file test_net_transport.c
  * @brief 传输层 HOST_TEST 桩单测：发布成功/失败，以及失败由上层写离线队列。
  */
@@ -6,8 +6,8 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "comm/net_transport.h"
-#include "comm/offline_queue.h"
+#include "service/net_transport.h"
+#include "domain/offline_queue.h"
 #include "unity.h"
 
 #define SLOT_COUNT 4

@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @file opus_codec_test.c
  * @brief Opus 编解码验证（SubTask 8.3，E-27）。
  *
@@ -11,7 +11,7 @@
 
 #include <string.h>
 
-#include "app/opus_chunk.h"
+#include "domain/opus_chunk.h"
 #include "unity.h"
 
 #ifdef HAVE_OPUS

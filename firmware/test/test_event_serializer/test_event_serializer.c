@@ -1,11 +1,11 @@
-/**
+﻿/**
  * @file test_event_serializer.c
  * @brief 序列化单测：字段完整、512B 拒发、枚举一致（SubTask 8.1）。
  */
 
 #include <string.h>
 
-#include "comm/event_serializer.h"
+#include "domain/event_serializer.h"
 #include "unity.h"
 
 static device_event_v1_t make_event(void)

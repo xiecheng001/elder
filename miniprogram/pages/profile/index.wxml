@@ -1,0 +1,48 @@
+<view class="container profile">
+  <view class="card profile__card">
+    <button class="profile__avatar-btn" open-type="chooseAvatar" bindchooseavatar="onChooseAvatar">
+      <image
+        wx:if="{{profile.avatarUrl}}"
+        class="profile__avatar"
+        src="{{profile.avatarUrl}}"
+        mode="aspectFill"
+      />
+      <view wx:else class="profile__avatar profile__avatar--text">{{profile.avatarText}}</view>
+      <view class="profile__avatar-edit">更换头像</view>
+    </button>
+
+    <input
+      class="profile__name"
+      type="nickname"
+      value="{{profile.nickname}}"
+      placeholder="点击填写昵称"
+      bindblur="onNicknameChange"
+      bindconfirm="onNicknameChange"
+    />
+    <view class="profile__role">
+      <text class="tag">当前身份：{{profile.roleLabel}}</text>
+    </view>
+  </view>
+
+  <button class="btn btn--primary profile__switch" bindtap="onSwitchRole" disabled="{{switching}}">
+    切换身份
+  </button>
+
+  <view class="card profile__menu">
+    <view wx:if="{{profile.role === 'CHILD'}}" class="profile__menu-row" bindtap="onOpenProvisioning">
+      <text>为设备配网</text>
+      <text class="profile__menu-arrow">›</text>
+    </view>
+    <view wx:if="{{profile.role === 'CHILD'}}" class="profile__menu-row" bindtap="onOpenBind">
+      <text>我的长辈（绑定管理）</text>
+      <text class="profile__menu-arrow">›</text>
+    </view>
+    <view class="profile__menu-row" bindtap="onBackHome">
+      <text>返回首页</text>
+      <text class="profile__menu-arrow">›</text>
+    </view>
+  </view>
+
+  <button class="btn btn--danger" bindtap="onLogout">退出登录</button>
+  <view class="muted profile__hint">昵称与头像仅保存在本机，用于首页展示。</view>
+</view>

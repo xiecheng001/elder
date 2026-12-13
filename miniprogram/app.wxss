@@ -149,3 +149,79 @@ page {
   font-weight: 600;
   margin-bottom: 16rpx;
 }
+
+/* 首页左上角个人信息入口（子女/老人/接单人共用） */
+.user-bar {
+  display: flex;
+  align-items: center;
+  padding: 16rpx 20rpx;
+  margin-bottom: 20rpx;
+  background: #ffffff;
+  border-radius: 999rpx;
+  box-shadow: 0 2rpx 10rpx rgba(31, 41, 55, 0.08);
+}
+
+.user-bar__avatar {
+  width: 76rpx;
+  height: 76rpx;
+  border-radius: 50%;
+  background: #e0e7ff;
+  flex-shrink: 0;
+}
+
+.user-bar__avatar--text {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #1d4ed8;
+  font-size: 34rpx;
+  font-weight: 600;
+}
+
+.user-bar__meta {
+  flex: 1;
+  margin-left: 18rpx;
+  overflow: hidden;
+}
+
+.user-bar__name {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #1f2937;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.user-bar__role {
+  margin-top: 4rpx;
+  font-size: 22rpx;
+  color: #6b7280;
+}
+
+.user-bar__arrow {
+  color: #9ca3af;
+  font-size: 36rpx;
+  padding-left: 12rpx;
+}
+
+/* 大按钮：老人端「我要找人帮忙」 */
+.big-action {
+  height: 120rpx;
+  line-height: 120rpx;
+  border-radius: 20rpx;
+  background: #1d4ed8;
+  color: #ffffff;
+  font-size: 40rpx;
+  font-weight: 700;
+  text-align: center;
+  box-shadow: 0 6rpx 16rpx rgba(29, 78, 216, 0.28);
+}
+
+.big-action--ghost {
+  background: #ffffff;
+  color: #1d4ed8;
+  border: 3rpx solid #1d4ed8;
+  box-shadow: none;
+}

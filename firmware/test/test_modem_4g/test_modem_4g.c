@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @file test_modem_4g.c
  * @brief 4G 抽象模拟实现的状态迁移顺序单测（SubTask 8.5）。
  */
@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "comm/modem_4g.h"
+#include "driver/modem_4g.h"
 #include "unity.h"
 
 typedef struct {

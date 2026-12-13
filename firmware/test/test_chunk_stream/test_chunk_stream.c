@@ -1,11 +1,11 @@
-/**
+﻿/**
  * @file test_chunk_stream.c
  * @brief Opus 分片 2 字节长度前缀流单测（SubTask 8.3）。
  */
 
 #include <string.h>
 
-#include "app/opus_chunk.h"
+#include "domain/opus_chunk.h"
 #include "unity.h"
 
 static void test_append_and_split_packets(void)

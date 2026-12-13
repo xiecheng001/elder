@@ -1,13 +1,13 @@
 /**
- * 老人端首页（大字只读）。
- * 只辅助查看订单状态，不提供预约/下单入口，不要求老人操作小程序（M-02/M-18）。
+ * 老人端首页（大字、高对比）。
+ * 支持查看订单进度，并提供「我要找人帮忙」大按钮自助下单（为自己下单）。
  * 语音是否可看由子女授权决定，老人端不展示音频入口。
  *
- * @rule M-02 老人端只辅助查看，不要求操作
- * @rule M-18 不提供预约入口
+ * @rule M-02 老人端以查看为主，同时提供极简自助下单入口
+ * @rule M-18 自助下单固定为「为自己下单」，不支持为他人代下单
  * @rule M-17 状态展示
  */
-import { ensureRole, ROLE } from '../../utils/auth.js';
+import { ensureRole, getProfileDisplay, ROLE } from '../../utils/auth.js';
 import { listElderOrders } from '../../services/elder.js';
 import { statusLabel, formatTime } from '../../utils/format.js';
 
@@ -32,6 +32,7 @@ function decorate(order) {
 
 Page({
   data: {
+    profile: {},
     loading: true,
     list: [],
   },
@@ -42,6 +43,7 @@ Page({
 
   onShow() {
     if (!ensureRole(ROLE.ELDER)) return;
+    this.setData({ profile: getProfileDisplay() });
     this.loadOrders();
   },
 
@@ -67,7 +69,12 @@ Page({
     wx.navigateTo({ url: '/pages/order-detail/index?id=' + encodeURIComponent(id) });
   },
 
-  onSwitchRole() {
-    wx.reLaunch({ url: '/pages/role/index' });
+  onProfile() {
+    wx.navigateTo({ url: '/pages/profile/index' });
+  },
+
+  /** 老人自助下单：固定走为自己下单模式，下单页隐藏 Tab 与复杂参数 */
+  onHelp() {
+    wx.navigateTo({ url: '/pages/order-create/index?mode=elder' });
   },
 });

@@ -5,7 +5,7 @@
 ```text
 miniprogram/
 ├── app.js / app.json / app.wxss        全局入口与样式（无 tabBar，全部 navigateTo/reLaunch）
-├── pages/                              10 个页面，见 §2
+├── pages/                              12 个页面，见 §2
 ├── services/                           order.js / elder.js / pay.js —— 后端调用
 ├── utils/                              request.js / auth.js / format.js / location.js / …
 ├── components/                         status-timeline / evidence-uploader / price-stepper
@@ -30,16 +30,18 @@ miniprogram/
 
 | 页面路径 | 角色 | 页面职责 |
 |---|---|---|
-| `/pages/role/index` | 公共 | 冷启动首屏：三张角色卡片；选择后 `login(role)` → `wx.reLaunch(ROLE_HOME)`；含切换角色/退出 |
-| `/pages/bind/index` | 子女 | 绑定老人（姓名/手机号/区域/地址/关系）→ `bindElder` → 跳语音授权 |
+| `/pages/role/index` | 公共 | 冷启动首屏：三张角色卡片；选择后 `login(role)` → `wx.reLaunch(ROLE_HOME)` |
+| `/pages/profile/index` | 公共 | 个人信息：头像/昵称/当前身份；「切换身份」ActionSheet 仅列出其他角色；绑定管理/设备配网入口（子女） |
+| `/pages/ble-provisioning/index` | 子女 | 设备配网：AP 热点配网（默认，POST `192.168.4.1/configure`）+ BLE 配网（备用，0xFF01 分包写入） |
+| `/pages/bind/index` | 子女 | 绑定老人（姓名/手机号/区域/地址/关系）→ `bindElder` → 跳语音授权；入口在下单页「去绑定」与个人信息页 |
 | `/pages/voice-auth/index` | 子女/老人 | 语音授权开关（默认 false）→ `updateVoiceAuthorization` |
-| `/pages/order-create/index` | 子女 | 代下单：选老人/类别/时长、立即或预约、±5% 出价、`notifiedElder` |
-| `/pages/order-list/index` | 子女 | 全部/进行中/已完成三 tab，下拉刷新 |
+| `/pages/order-create/index` | 子女/老人 | 三种模式：为长辈下单（默认）/ 为自己下单 / `?mode=elder` 老人自助（隐藏 Tab 与出价等复杂参数） |
+| `/pages/order-list/index` | 子女 | 左上角个人信息入口；全部/进行中/已完成三 tab，下拉刷新 |
 | `/pages/order-detail/index` | 子女/老人 | 状态时间线、预约倒计时、语音回放、证据墙、取消/确认/异议 |
 | `/pages/pay/index` | 子女 | `prepay → wx.requestPayment`，结果以服务端订单状态为准 |
-| `/pages/provider-orders/index` | 接单人 | 订单大厅：区域下拉 + 定位提示 + 直接接单 |
+| `/pages/provider-orders/index` | 接单人 | 左上角个人信息入口；订单大厅：区域下拉 + 定位提示 + 直接接单 |
 | `/pages/provider-order-detail/index` | 接单人 | 履约详情（白名单字段）+ 接单 + 证据上传 |
-| `/pages/elder-home/index` | 老人 | 大字只读订单状态列表（无下单入口） |
+| `/pages/elder-home/index` | 老人 | 大字订单状态列表 + 顶部「我要找人帮忙」大按钮（跳 `order-create?mode=elder`） |
 
 组件：
 

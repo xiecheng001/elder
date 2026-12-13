@@ -1,9 +1,20 @@
 <view class="container">
-  <view class="quick-actions">
-    <button class="btn btn--primary quick-actions__item" bindtap="onCreate">＋ 代下单</button>
-    <button class="btn btn--ghost quick-actions__item" bindtap="onBind">绑定老人</button>
-    <button class="btn btn--ghost quick-actions__item" bindtap="onSwitchRole">切换角色</button>
+  <view class="user-bar" bindtap="onProfile">
+    <image
+      wx:if="{{profile.avatarUrl}}"
+      class="user-bar__avatar"
+      src="{{profile.avatarUrl}}"
+      mode="aspectFill"
+    />
+    <view wx:else class="user-bar__avatar user-bar__avatar--text">{{profile.avatarText}}</view>
+    <view class="user-bar__meta">
+      <view class="user-bar__name">{{profile.nickname}}</view>
+      <view class="user-bar__role">{{profile.roleLabel}}</view>
+    </view>
+    <view class="user-bar__arrow">›</view>
   </view>
+
+  <button class="btn btn--primary quick-create" bindtap="onCreate">＋ 代下单</button>
 
   <view class="tabs">
     <view
@@ -19,8 +30,8 @@
 
   <view wx:elif="{{!list.length}}" class="card empty">
     <view class="card__title">暂无订单</view>
-    <view class="muted">可以先绑定老人，再为老人代下单；预约单支持提醒与取消截止倒计时。</view>
-    <button class="btn btn--ghost" bindtap="onCreate">去代下单</button>
+    <view class="muted">下单页可直接选择「为长辈下单」或「为自己下单」，未绑定长辈时按提示去绑定。</view>
+    <button class="btn btn--ghost" bindtap="onCreate">去下单</button>
   </view>
 
   <view

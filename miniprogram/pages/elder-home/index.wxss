@@ -87,19 +87,21 @@
   border: none;
 }
 
-/* 次要操作：白底红字，同样保证可点击高度 */
-.elder__switch {
-  height: 96rpx;
-  line-height: 96rpx;
+/* 主入口：我要找人帮忙（高度 120rpx，字号 40rpx） */
+.elder__help {
+  height: 120rpx;
+  line-height: 120rpx;
   padding: 0;
-  margin-top: 24rpx;
-  font-size: 34rpx;
-  color: #b91c1c;
-  background: #ffffff;
-  border: 2rpx solid #b91c1c;
-  border-radius: 12rpx;
+  margin: 4rpx 0 28rpx;
+  font-size: 40rpx;
+  font-weight: 700;
+  color: #ffffff;
+  background: #b91c1c;
+  border-radius: 20rpx;
+  border: none;
+  box-shadow: 0 6rpx 16rpx rgba(185, 28, 28, 0.3);
 }
 
-.elder__switch::after {
+.elder__help::after {
   border: none;
 }

@@ -9,7 +9,7 @@
  * @rule M-09 仅前台单次定位
  * @rule B-12 位置 90s 过期，不留轨迹
  */
-import { ensureRole, ROLE } from '../../utils/auth.js';
+import { ensureRole, getProfileDisplay, ROLE } from '../../utils/auth.js';
 import { listProviderOrders, acceptOrder } from '../../services/order.js';
 import { statusLabel, statusTone, formatPrice, formatTime } from '../../utils/format.js';
 import { reportCurrentLocation, tryGetFuzzyLocation } from '../../utils/location.js';
@@ -44,6 +44,7 @@ function decorate(order) {
 
 Page({
   data: {
+    profile: {},
     loading: true,
     list: [],
     locating: false,
@@ -67,6 +68,7 @@ Page({
 
   onShow() {
     if (!ensureRole(ROLE.PROVIDER)) return;
+    this.setData({ profile: getProfileDisplay() });
     this.loadOrders();
   },
 
@@ -167,7 +169,7 @@ Page({
     }
   },
 
-  onSwitchRole() {
-    wx.reLaunch({ url: '/pages/role/index' });
+  onProfile() {
+    wx.navigateTo({ url: '/pages/profile/index' });
   },
 });

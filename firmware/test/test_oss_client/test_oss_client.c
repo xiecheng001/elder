@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @file test_oss_client.c
  * @brief OSS 上传桩单测：确定 key、长度越界、非法参数（HOST_TEST）。
  */
@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "comm/oss_client.h"
+#include "service/oss_client.h"
 #include "unity.h"
 
 static void test_deterministic_key(void)

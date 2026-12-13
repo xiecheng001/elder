@@ -27,15 +27,15 @@ try {
     New-Item -ItemType Directory -Force -Path $buildDir | Out-Null
 
     $commonSources = @(
-        "src\comm\event_serializer.c",
-        "src\comm\offline_queue.c",
-        "src\comm\modem_4g.c",
-        "src\comm\net_transport.c",
-        "src\comm\oss_client.c",
-        "src\comm\provisioning.c",
-        "src\app\recorder_timing.c",
-        "src\app\call_flow.c",
-        "src\app\opus_chunk.c"
+        "src\domain\event_serializer.c",
+        "src\domain\offline_queue.c",
+        "src\driver\modem_4g.c",
+        "src\service\net_transport.c",
+        "src\service\oss_client.c",
+        "src\service\provisioning.c",
+        "src\domain\recorder_timing.c",
+        "src\domain\call_flow.c",
+        "src\domain\opus_chunk.c"
     )
 
     $tests = @(

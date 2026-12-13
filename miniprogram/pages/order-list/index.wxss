@@ -1,17 +1,6 @@
-.quick-actions {
-  display: flex;
+.quick-create {
+  margin-top: 0;
   margin-bottom: 12rpx;
-}
-
-.quick-actions__item {
-  flex: 1;
-  margin-right: 16rpx;
-  font-size: 26rpx;
-  padding: 14rpx 0;
-}
-
-.quick-actions__item:last-child {
-  margin-right: 0;
 }
 
 .tabs {

@@ -2,11 +2,12 @@
  * 子女端订单列表。
  * 支持「全部 / 进行中 / 已完成」筛选、下拉刷新；点击进入详情。
  * 列表只展示概要，语音等敏感入口只在详情且已授权时出现。
+ * 左上角个人信息入口进入 pages/profile/index（角色切换/绑定管理集中在那里）。
  *
  * @rule M-01 子女端核心路径：绑定 → 代下单 → 看状态 → 支付 → 看结果
  * @rule M-17 列表显示状态与时间
  */
-import { ensureRole, ROLE } from '../../utils/auth.js';
+import { ensureRole, getProfileDisplay, ROLE } from '../../utils/auth.js';
 import { listOrders } from '../../services/order.js';
 import { formatPrice, formatTime, statusLabel, statusTone } from '../../utils/format.js';
 
@@ -38,6 +39,7 @@ function decorate(order) {
 
 Page({
   data: {
+    profile: {},
     loading: true,
     activeTab: 'all',
     tabs: [
@@ -55,6 +57,7 @@ Page({
 
   onShow() {
     if (!ensureRole(ROLE.CHILD)) return;
+    this.setData({ profile: getProfileDisplay() });
     this.loadOrders();
   },
 
@@ -96,15 +99,11 @@ Page({
     wx.navigateTo({ url: '/pages/order-detail/index?id=' + encodeURIComponent(id) });
   },
 
+  onProfile() {
+    wx.navigateTo({ url: '/pages/profile/index' });
+  },
+
   onCreate() {
     wx.navigateTo({ url: '/pages/order-create/index' });
-  },
-
-  onBind() {
-    wx.navigateTo({ url: '/pages/bind/index' });
-  },
-
-  onSwitchRole() {
-    wx.reLaunch({ url: '/pages/role/index' });
   },
 });

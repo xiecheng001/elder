@@ -1,6 +1,8 @@
 {
   "pages": [
     "pages/role/index",
+    "pages/profile/index",
+    "pages/ble-provisioning/index",
     "pages/bind/index",
     "pages/voice-auth/index",
     "pages/order-create/index",
@@ -13,7 +15,7 @@
   ],
   "window": {
     "navigationBarBackgroundColor": "#1d4ed8",
-    "navigationBarTitleText": "安心到家",
+    "navigationBarTitleText": "尊老爱己",
     "navigationBarTextStyle": "white",
     "backgroundColor": "#f4f6f8",
     "backgroundTextStyle": "dark",

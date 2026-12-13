@@ -1,11 +1,11 @@
-/**
+﻿/**
  * @file test_call_flow.c
  * @brief 呼叫状态机单测：180s/8s/600s/5s/长按 3s 与上传失败补传（SubTask 8.2）。
  */
 
 #include <string.h>
 
-#include "app/call_flow.h"
+#include "domain/call_flow.h"
 #include "unity.h"
 
 typedef struct {

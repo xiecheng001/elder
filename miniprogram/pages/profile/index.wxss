@@ -1,0 +1,90 @@
+.profile {
+  padding-top: 32rpx;
+}
+
+.profile__card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 40rpx 28rpx;
+}
+
+.profile__avatar-btn {
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  line-height: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.profile__avatar-btn::after {
+  border: none;
+}
+
+.profile__avatar {
+  width: 160rpx;
+  height: 160rpx;
+  border-radius: 50%;
+  background: #e0e7ff;
+}
+
+.profile__avatar--text {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #1d4ed8;
+  font-size: 64rpx;
+  font-weight: 700;
+}
+
+.profile__avatar-edit {
+  margin-top: 12rpx;
+  font-size: 24rpx;
+  color: #1d4ed8;
+}
+
+.profile__name {
+  margin-top: 20rpx;
+  font-size: 38rpx;
+  font-weight: 600;
+  text-align: center;
+  color: #1f2937;
+  min-width: 320rpx;
+}
+
+.profile__role {
+  margin-top: 12rpx;
+}
+
+.profile__switch {
+  margin-top: 8rpx;
+}
+
+.profile__menu {
+  padding: 0 28rpx;
+}
+
+.profile__menu-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 32rpx 0;
+  font-size: 32rpx;
+  border-bottom: 2rpx solid #f1f3f5;
+}
+
+.profile__menu-row:last-child {
+  border-bottom: none;
+}
+
+.profile__menu-arrow {
+  color: #9ca3af;
+  font-size: 36rpx;
+}
+
+.profile__hint {
+  margin-top: 24rpx;
+  text-align: center;
+}

@@ -58,7 +58,7 @@ npm run dev:admin-web               # :5175
 | 接单人 H5 | 同上校验 `provider_token` → 进入 `#/hall`（区域筛选 + 20s 轮询） |
 | 运营台 | 校验 `ops_token` → 进入 `#/dashboard` |
 | 小程序 | `app.js` 冷启动 → `pages/role` 选角色 → `wx.login` 换 token → `reLaunch` 角色首页 |
-| 固件 | `nvs_boot` → `resolve_device_id` → `provisioning_boot`（STA 15s → BLE 配网 → AP 门户）→ `ble_beacon_boot`（入网后）→ `fs_mount` → 按键任务 → 主循环 |
+| 固件 | `nvs_boot` → `resolve_device_id` → `provisioning_boot`（STA 15s → BLE 配网 → AP 门户）：<br>入网成功 → `ble_service_start` → `app_state_init`（GPIO/音频/LittleFS/录音器）→ 20ms `app_state_tick`；<br>进入配网 → `PROVISIONING`（业务/录音/4G 全挂起）→ `prov_sync` 事件组阻塞等待 → 配置写入后 1s 重启 |
 
 ### 2.3 固件联网顺序（无屏场景）
 
@@ -69,8 +69,11 @@ NVS(netcfg) 有 wifi_ssid?
  │        └─ 超时 → BLE 配网
  └─ 否 → BLE 配网广播 ElderCall-XXXX（小程序写 wifi-config）
           └─ 初始化失败 → AP 热点 ElderCall-XXXX + DNS 劫持 → http://192.168.4.1 门户
-配网成功 → 保存 NVS netcfg/wifi_ssid|wifi_password → 1s 后 esp_restart()
+配网成功 → 保存 NVS netcfg/wifi_ssid|wifi_password → prov_sync 置位 → app_main 1s 后 esp_restart()
 ```
+
+> 4G 由 `net_worker` 后台任务拨号，失败按 5/15/30/60 分钟指数退避，退避窗口内不发任何 AT；
+> 配网期间业务与 4G 全部挂起，BLE 广播/AP 热点保持开启直至配置写入。
 
 ## 3. 数据流
 
@@ -154,4 +157,4 @@ npm run verify              # 五项汇总（契约/服务端/小程序/固件/�
 | 接单人 H5 | 接单/出发/到达（GPS+BLE）/开始/证据/完成/无责拒单完整 |
 | 运营台 | 看板/订单/异常/派单/仲裁/ASR 复核完整 |
 | 小程序 | 子女下单、支付、详情、接单、证据上传已接入；**未实现** depart/arrive/start/complete 与 BLE 打卡 |
-| 固件 | 配网（BLE/AP）、信标与离线中继、4G MQTT/HTTP 通道已实现；`app_main` 仍为联调固件，录音业务链路待接线 |
+| 固件 | 四层架构（app/domain/service/driver）完成；配网（BLE/AP）经 `PROVISIONING` 阻塞等待后重启；4G 独立后台任务 + 5/15/30/60 分钟指数退避（含备用 APN），录音→上传→离线队列闭环已接线，`app_state` 状态机驱动 |

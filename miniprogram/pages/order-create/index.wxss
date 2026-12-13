@@ -67,3 +67,134 @@
 .reason__hint {
   color: #b45309;
 }
+
+/* 下单模式 Tab：为长辈下单 / 为自己下单 */
+.mode-tabs {
+  display: flex;
+  background: #e8edf5;
+  border-radius: 16rpx;
+  padding: 8rpx;
+  margin-bottom: 24rpx;
+}
+
+.mode-tabs__item {
+  flex: 1;
+  text-align: center;
+  padding: 22rpx 0;
+  font-size: 32rpx;
+  font-weight: 600;
+  color: #4b5563;
+  border-radius: 12rpx;
+}
+
+.mode-tabs__item--active {
+  background: #1d4ed8;
+  color: #ffffff;
+  box-shadow: 0 4rpx 12rpx rgba(29, 78, 216, 0.25);
+}
+
+/* 长辈选择 + 去绑定 */
+.elder-row {
+  display: flex;
+  align-items: center;
+}
+
+.elder-row__picker {
+  flex: 1;
+}
+
+.elder-row__bind {
+  margin-left: 16rpx;
+  padding: 0 24rpx;
+  height: 84rpx;
+  line-height: 84rpx;
+  font-size: 28rpx;
+  color: #1d4ed8;
+  background: #eef2ff;
+  border-radius: 12rpx;
+}
+
+.elder-row__bind::after {
+  border: none;
+}
+
+.empty-bind {
+  padding: 8rpx 0;
+}
+
+/* 服务类型：大按钮网格 */
+.cat-grid {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.cat-chip {
+  width: calc((100% - 32rpx) / 3);
+  box-sizing: border-box;
+  margin: 0 16rpx 16rpx 0;
+  padding: 24rpx 0;
+  text-align: center;
+  font-size: 30rpx;
+  color: #374151;
+  background: #f3f4f6;
+  border: 2rpx solid transparent;
+  border-radius: 14rpx;
+}
+
+.cat-chip:nth-child(3n) {
+  margin-right: 0;
+}
+
+.cat-chip--active {
+  background: #eef2ff;
+  border-color: #1d4ed8;
+  color: #1d4ed8;
+  font-weight: 700;
+}
+
+/* 老人自助模式：更大字号与更大按钮 */
+.elder-create .field__label,
+.elder-create .section__title {
+  font-size: 36rpx;
+  font-weight: 700;
+}
+
+.elder-create .cat-chip {
+  width: calc((100% - 16rpx) / 2);
+  padding: 32rpx 0;
+  font-size: 36rpx;
+  font-weight: 600;
+}
+
+.elder-create .cat-chip:nth-child(3n) {
+  margin-right: 16rpx;
+}
+
+.elder-create .cat-chip:nth-child(2n) {
+  margin-right: 0;
+}
+
+.textarea--elder {
+  min-height: 220rpx;
+  font-size: 36rpx;
+}
+
+.segment--elder .segment__item {
+  padding: 28rpx 0;
+  font-size: 36rpx;
+}
+
+.elder-create .picker-value,
+.elder-create .input {
+  font-size: 36rpx;
+  padding: 28rpx 20rpx;
+}
+
+.btn--elder {
+  height: 120rpx;
+  line-height: 120rpx;
+  margin-top: 28rpx;
+  font-size: 40rpx;
+  font-weight: 700;
+  border-radius: 20rpx;
+}

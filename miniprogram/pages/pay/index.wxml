@@ -24,7 +24,7 @@
     </view>
 
     <view wx:if="{{paidBy === 'ELDER'}}" class="notice">
-      本单由老人自付。请使用微信支付亲属卡：子女在微信「我 - 服务 - 钱包 - 亲属卡」为老人开通后，老人支付时选择亲属卡即可。
+      本单由老人自付。可使用微信支付亲属卡：子女在微信「我 - 服务 - 钱包 - 亲属卡」为老人开通后，老人支付时选择亲属卡即可。
       <view class="elder-tip" bindtap="onElderPayTip">查看亲属卡开通说明</view>
     </view>
 

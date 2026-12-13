@@ -1,14 +1,31 @@
 <view class="container elder">
+  <view class="user-bar" bindtap="onProfile">
+    <image
+      wx:if="{{profile.avatarUrl}}"
+      class="user-bar__avatar"
+      src="{{profile.avatarUrl}}"
+      mode="aspectFill"
+    />
+    <view wx:else class="user-bar__avatar user-bar__avatar--text">{{profile.avatarText}}</view>
+    <view class="user-bar__meta">
+      <view class="user-bar__name">{{profile.nickname}}</view>
+      <view class="user-bar__role">{{profile.roleLabel}}</view>
+    </view>
+    <view class="user-bar__arrow">›</view>
+  </view>
+
   <view class="elder__header">
     <view class="elder__title">我的服务</view>
-    <view class="elder__desc">这里可以看到服务人员的上门进度，不需要在手机上做任何操作。</view>
+    <view class="elder__desc">需要帮忙时，点下面的红色大按钮，我们会尽快安排人上门。</view>
   </view>
+
+  <button class="elder__help" bindtap="onHelp">我要找人帮忙</button>
 
   <view wx:if="{{loading}}" class="card muted">加载中…</view>
 
   <view wx:elif="{{!list.length}}" class="card">
     <view class="elder__empty">暂无进行中的服务</view>
-    <view class="elder__hint">如需要帮助，可按压手环联系家人；子女会代为安排服务。</view>
+    <view class="elder__hint">如需要帮助，可点上方「我要找人帮忙」，也可以按手环联系家人。</view>
   </view>
 
   <view
@@ -25,5 +42,4 @@
   </view>
 
   <button class="btn btn--ghost elder__refresh" bindtap="onRefresh">刷新状态</button>
-  <button class="btn btn--ghost elder__switch" bindtap="onSwitchRole">切换角色</button>
 </view>

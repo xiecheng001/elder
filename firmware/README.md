@@ -1,47 +1,86 @@
-# 固件端（firmware）— 开发者详细设计
+﻿# 固件端（firmware）— 开发者详细设计
 
 面向 **Seeed XIAO ESP32-S3**（8MB Flash / 8MB PSRAM）的 ESP-IDF 6.1.1 + PlatformIO 固件。
 本文按「启动顺序 → 引脚 → 模块调用关系 → 数据字段 → 配网 → 构建验证」组织，可直接对照源码阅读。
 
-> 当前 `src/app/main.c` 为 **4G + BLE 联调固件**：已完成 WiFi/BLE 配网、BLE 身份信标与离线中继、MQTT/HTTP 通道，
-> 录音业务链路（`call_flow` / `recorder` / `i2s_audio`）代码已就绪，但 `app_main` 尚未把它们串起来（见 §3.2 正式业务接线）。
+> 固件已完成 **四层架构重构**（`app` / `domain` / `service` / `driver`），`app_main` 只做初始化编排，
+> 业务闭环由 `app/app_state.c` 的状态机驱动：`INIT → IDLE → PROMPTING → RECORDING → UPLOADING → OFFLINE_STORE → IDLE`。
 
 ---
 
 ## 1. 启动顺序（Boot Sequence）
 
-### 1.1 当前 `app_main` 实测顺序
+### 1.1 `app_main` 实测顺序
 
 | 步骤 | 调用 | 文件 | 作用 / 失败处理 |
 |---|---|---|---|
-| 1 | `ESP_LOGI` 版本横幅 | `app/main.c` | 打印 `UART1: TX=GPIO5 RX=GPIO6, PWRKEY=GPIO43, APN=CMNET` |
+| 1 | `ESP_LOGI` 版本横幅 | `app/main.c` | 打印固件版本与四层架构标识 |
 | 2 | `nvs_boot()` | `app/main.c` | `nvs_flash_init()`；`NO_FREE_PAGES` / `NEW_VERSION_FOUND` 时 `nvs_flash_erase()` 后重试 |
-| 3 | `resolve_device_id()` | `app/main.c` | 读 `netcfg/deviceId`；缺失时用蓝牙 MAC 生成 `XIAO-XXXXXX`，写入全局 `s_device_id` |
-| 4 | `provisioning_boot()` | `app/main.c` | 入网决策，见下表 4.1~4.3 |
-| 4.1 | `wifi_setup_connect_sta()` | `comm/wifi_setup.c` | NVS 有 `wifi_ssid` → STA 连接，**15s 超时** |
-| 4.2 | `ble_prov_start(s_device_id)` | `comm/ble_prov.c` | 无凭据/超时 → BLE 配网广播 `ElderCall-XXXX`，等待小程序下发 |
-| 4.3 | `wifi_setup_start_portal(s_device_id)` | `comm/wifi_setup.c` | BLE 配网启动失败 → AP 热点 + DNS 劫持 + HTTP 门户 |
-| 5 | `ble_beacon_boot()` | `app/main.c` → `ble/ble_beacon.c` | **仅入网成功时**启动身份信标 + 离线中继（NimBLE 与 BLE 配网互斥） |
-| 6 | `fs_mount()` | `app/main.c` | 挂载 LittleFS 到 `/littlefs`（分区标签 `littlefs`，失败自动格式化） |
-| 7 | `xTaskCreate(test_button_task)` | `app/main.c` | 按键轮询任务（10Hz），按下触发 `test_network_pipeline()` |
-| 8 | 主循环 | `app/main.c` | `vTaskDelay(10s)` 保活（业务固件此处替换为休眠/心跳循环） |
+| 3 | `resolve_device_id()` | `app/main.c` | 读 `netcfg/deviceId`；缺失时用蓝牙 MAC 生成 `XIAO-XXXXXX` |
+| 4 | `provisioning_boot()` | `app/main.c` | 入网决策（下表 4.1~4.3），返回 `WIFI / PROVISION / OFFLINE` |
+| 4.1 | `wifi_setup_connect_sta()` | `service/wifi_setup.c` | NVS 有 `wifi_ssid` → STA 连接，**15s 超时** |
+| 4.2 | `wifi_setup_start_portal()` | `service/wifi_setup.c` | 无凭据/超时 → **AP 优先**：热点 `ElderCall-XXXX` + DNS 劫持 + HTTP 门户 |
+| 4.3 | `ble_prov_start()` | `service/ble_prov.c` | **BLE 辅助通道**：与 AP 同时开启（Wi-Fi/BLE 共存），供小程序蓝牙 Tab 或 AP 不可用时兜底 |
+| 5 | `ble_boot()` → `ble_service_start()` | `app/main.c` → `service/ble_service.c` | **仅入网成功时**启动身份信标 + 离线中继（NimBLE 与 BLE 配网互斥） |
+| 5.1 | `xTaskCreate(app_task)` | `app/main.c` | 业务任务，栈 8192B，优先级 5 |
+| 5.2 | `prov_sync_wait_configured(0)` | `app/main.c` → `service/prov_sync.c` | **配网模式**：主任务阻塞等待配置；BLE 广播/AP 热点保持开启，收到后 1s `esp_restart()` |
+| 6 | `app_state_init()` | `app/app_state.c` | 正常启动：`board_gpio_init` → `audio_service_init` → `fs_littlefs_mount` → `recorder_init` → `net_service_init` → `net_service_start`（后台拨号）；配网模式直接进入 `PROVISIONING`，跳过音频/录音/4G |
+| 7 | 主循环 `app_state_tick(now)` | `app/app_state.c` | 每 **20ms** 驱动状态机；4G 拨号在 `net_worker` 中按退避节奏执行，不阻塞按键 |
 
-调试宏（`app/main.c` 顶部）：`MODEM_AT_TEST_ON_BOOT=0`（开机不联网）、`AUDIO_TEST_ENABLE=0`、`WIFI_PROV_BLE_ENABLE=1`（1=BLE 配网，0=直接 AP 门户）。
-
-### 1.2 正式业务固件的目标顺序（代码已就绪，待接线）
+### 1.2 四层目录与状态机
 
 ```text
-app_main()
- ├─1. board_gpio_init()          防御性 GPIO：按键上拉、PWRKEY 空闲高、功放 SD=0
- ├─2. i2s_audio_init()           建立 I2S_NUM_0（RX/TX 分时复用）
- ├─3. prompt_player_init()       提示音（依赖 I2S）
- ├─4. modem_4g_init() + modem_4g_power_on()   PWRKEY 低脉冲 1.5s → 等 2s → AT 握手
- ├─5. provisioning_boot()        网络选择：NVS 凭据 → STA；否则 BLE/AP 配网
- ├─6. recorder_init()            一次性分配 256KB PSRAM 环形缓冲
- ├─7. call_flow_init()           注入 ops（录音/播报/上传/休眠回调）
- ├─8. power_mgmt_watchdog_init() 任务看门狗
- └─9. 主循环                     button_poll → call_flow_* → 空闲进入 deep sleep
+firmware/src/
+├── app/                  【应用层】编排
+│   ├── main.c            系统入口：NVS/deviceId/入网决策/建任务
+│   └── app_state.c       业务状态机（INIT/IDLE/PROMPTING/RECORDING/UPLOADING/OFFLINE_STORE/PROVISIONING）
+├── domain/               【领域层】纯逻辑，零 ESP-IDF 依赖（可主机单测）
+│   ├── call_flow.c       按键触发/5s 取消窗口/长按 3s 取消/录音状态
+│   ├── recorder_timing.c 静音 8s、单次 180s、总时长 600s 判定
+│   ├── event_serializer.c 设备事件 JSON（固定字段序，≤512B）
+│   ├── opus_chunk.c      [uint16 len][packet] 分片格式
+│   ├── offline_queue.c   离线队列纯逻辑（可注入后端）
+│   └── error_codes.h     统一错误码
+├── service/              【服务层】协调外设完成功能
+│   ├── audio_service.c   I2S 采集/放音 + 提示音门面
+│   ├── recorder.c        PCM → Opus → LittleFS 分片
+│   ├── prompt_player.c / voice_pcm.c  固定提示音
+│   ├── net_service.c     MQTT/HTTP 上传 + 离线队列 + 补传 + 4G 指数退避/APN 轮换
+│   ├── prov_sync.c       配网完成事件组（BLE/AP 置位，app_main 阻塞等待）
+│   ├── ble_service.c     信标广播 + 离线中继 GATT（0xFFF1~0xFFF3）
+│   ├── ble_prov.c        BLE 配网（protocomm）
+│   ├── wifi_setup.c      STA 优先 + AP 门户配网
+│   ├── device_mqtt_client.c / net_transport.c  MQTT 发布与传输抽象
+│   ├── http_uploader.c / oss_client.c          音频上传
+│   ├── offline_queue_littlefs.c                队列后端
+│   └── provisioning.c    NVS 读取 + 串口 CLI
+├── driver/               【驱动/BSP 层】
+│   ├── board_gpio.c      引脚/功放/模组电源
+│   ├── i2s_audio.c       I2S DMA 配置（TX/RX 分时复用）
+│   ├── modem_4g.c        Air780E AT 指令
+│   ├── button.c          去抖 + 短按/长按
+│   ├── fs_littlefs.c     LittleFS 挂载
+│   ├── power_mgmt.c      深睡/看门狗
+│   └── nfc_st25r3916.c   NFC 抽象
+└── contracts/            共享契约生成物（device_event.h）
 ```
+
+```text
+INIT ──成功──► IDLE ──按键──► PROMPTING ──播报完──► RECORDING
+                 ▲                                     │ 静音/180s/按键
+                 │                                     ▼
+                 └────────── UPLOADING ◄───────────────┘
+                                │ 网络失败
+                                ▼
+                          OFFLINE_STORE ──► IDLE
+
+无 Wi-Fi 凭据 / STA 超时 ──► PROVISIONING（录音、4G 全挂起；BLE/AP 常开）
+        配网写入 NVS ──► prov_sync 置位 ──► app_main 1s 后 esp_restart()
+```
+
+> 4G 不再在 IDLE 里同步拨号：`net_worker` 独立任务按 **5 → 15 → 30 → 60 分钟**
+> 指数退避重试；退避窗口内 `net_service_warmup()` 直接返回，绝不发任何 AT。
+
 
 ---
 
@@ -49,125 +88,197 @@ app_main()
 
 ### 2.1 主控与供电
 
-| 项目 | 参数 |
+| 项目 | 参数 / 说明 |
 |---|---|
-| 主控 | Seeed XIAO ESP32-S3（Octal PSRAM 8MB） |
+| 主控 | Seeed XIAO ESP32-S3（Octal PSRAM 8MB / Flash 8MB） |
 | 框架 | ESP-IDF 6.1.1 + PlatformIO（`ESP-IDF` builder，`sdkconfig.release`） |
-| 日志 | USB-Serial/JTAG，115200（**不走 UART0**，以便 GPIO43 复用为 PWRKEY） |
-| 4G 供电 | DCDC 常开，无 EN 控制脚（`E-10` 说明见 `power_mgmt.c`） |
+| 日志 | USB-Serial/JTAG，115200（独立于模组 UART，烧录/看日志与 4G 互不影响） |
+| 电池 | 3.7V 锂电经 XIAO 的 BAT+ / BAT-，板载充电；`BOARD_BATTERY_ADC_GPIO=-1` 暂不采样 |
+| 4G 供电 | DCDC 常开，无 EN 控制脚（`E-10` 说明见 `driver/power_mgmt.c`） |
+| 3V3 | XIAO 3V3 供音频板 VCC；4G 模组建议独立 DCDC（峰值电流 >2A） |
 
-### 2.2 音频（一体化 8 脚音频板：ICS-43434 + MAX98357）
+### 2.2 完整引脚分配（XIAO ESP32-S3）
 
-| XIAO | GPIO | 网络 | 方向 | 说明 |
-|---|---|---|---|---|
-| D0 | GPIO1 | BCLK / SCK | 输出 | 麦克风与功放共用位时钟 |
-| D1 | GPIO2 | WS / LRCLK | 输出 | 共用声道时钟 |
-| D2 | GPIO3 | DOUT → 板 din | 输出 | I2S TX，喂 MAX98357 |
-| D3 | GPIO4 | 板 sd → DIN | 输入 | I2S RX，接 ICS-43434 数据 |
-| D8 | GPIO7 | SD_MODE | 输出 | MAX98357 使能，**高有效**；默认拉低 |
+| XIAO 丝印 | GPIO | 方向 | 功能 | 连接对象 | 备注 |
+|---|---|---|---|---|---|
+| D0 | GPIO1 | 输出 | I2S BCLK（= SCK） | 音频板 bclk | 麦克风/功放共用 |
+| D1 | GPIO2 | 输出 | I2S LRCLK（= WS） | 音频板 lrclk | 共用声道时钟 |
+| D2 | GPIO3 | 输出 | I2S DOUT | 音频板 din → MAX98357 | 放音数据（TX） |
+| D3 | GPIO4 | 输入 | I2S DIN | ICS-43434 sd → MCU | 录音数据（RX） |
+| D4 | GPIO5 | 输出 | UART1 TX | Air780E RXD | 115200 8N1 |
+| D5 | GPIO6 | 输入 | UART1 RX | Air780E TXD | AT 响应/URC |
+| D6 | GPIO43 | — | 空闲 | — | 原 PWRKEY 已取消（核心板未引出该脚） |
+| D7 | GPIO44 | 输入 | UART0 RX | USB-Serial/JTAG | 仅调试，不接外设 |
+| D8 | GPIO7 | 输出 | 功放 SD_MODE | MAX98357 SD | **高有效**，默认拉低静音 |
+| D9 | GPIO8 | 输出 | 4G DTR | Air780E DTR | 默认输出**低电平**=保持唤醒，禁止模组休眠 |
+| D10 | GPIO9 | — | 空闲（可选 RST） | — | 默认 `BOARD_MODEM_RST_GPIO=-1`；接 RST 时改为 GPIO9（BOOT 组合键脚） |
+| — | GPIO0 | 输入 | 按键 | 轻触开关 → GND | 低有效 + 内部上拉（`E-01` 唯一输入） |
+| — | -1 | — | 4G PWRKEY / RDY / 电池 ADC | 未接 | 模组上电自动开机；`board_battery_read_mv()` 返回 0 |
 
-- 单控制器 `I2S_NUM_0`，**TX/RX 不同时存在**，谁用谁创建通道，ESP32 始终 master。
-- ICS-43434 为 32bit slot（24bit 左对齐），`i2s_audio_read()` 内部右移 16 位得到 int16 PCM。
-- 放音前 `board_speaker_enable(true)`（GPIO7=1），录音前拉低。
+### 2.3 音频板接线（一体化 8 脚：ICS-43434 + MAX98357）
 
-### 2.3 Air780E Cat.1（4G）
-
-| XIAO | GPIO | 网络 | 说明 |
-|---|---|---|---|
-| D4 | GPIO5 | ESP_TX → RXD | UART1 TX，115200 8N1 |
-| D5 | GPIO6 | ESP_RX ← TXD | UART1 RX |
-| D6 | GPIO43 | PWRKEY | 低脉冲 1.5s 开机，空闲保持高 |
-| — | -1 | RST/DTR/RDY | 本方案未接（`BOARD_MODEM_RST_GPIO=-1`） |
-
-### 2.4 其他
-
-| 功能 | GPIO | 说明 |
+| 音频板引脚 | 接到 | 说明 |
 |---|---|---|
-| 按键 | GPIO0 | 低有效 + 内部上拉，唯一用户输入（`E-01`） |
-| 电池采样 | -1 | 未接；`board_battery_read_mv()` 返回 0 |
+| VCC | XIAO 3V3 | 3.3V 供电 |
+| GND | XIAO GND | 共地 |
+| BCLK（= SCK） | GPIO1 (D0) | 位时钟，主模式输出 |
+| LRCLK（= WS） | GPIO2 (D1) | 帧时钟 |
+| DIN | GPIO3 (D2) | MCU → 功放数据 |
+| SD | GPIO4 (D3) | 麦克风 → MCU 数据 |
+| SD_MODE | GPIO7 (D8) | 功放使能，高有效 |
+| GND | XIAO GND | 若板子有第二 GND |
+
+- 单控制器 `I2S_NUM_0`，**TX/RX 不同时存在**：放音建 TX 通道，录音建 RX 通道，ESP32 始终 master。
+- ICS-43434 为 32bit slot（24bit 左对齐），`i2s_audio_read()` 内部右移 16 位得到 int16 PCM。
+- 放音前 `board_speaker_enable(true)`（GPIO7=1）；录音前 `audio_service_capture_begin()` 会先拉低 SD_MODE，避免录进提示音尾音。
+- 采样参数：16kHz / 16bit / 单声道 / 20ms 帧（320 样本）。
+
+### 2.4 Air780E Cat.1（4G）接线与时序
+
+| 模组引脚 | 接到 | 说明 |
+|---|---|---|
+| TXD | GPIO6 (D5) | 模组 → MCU，UART1 RX |
+| RXD | GPIO5 (D4) | MCU → 模组，UART1 TX |
+| DTR | GPIO8 (D9) | 低电平=保持唤醒；不接线时悬空也不影响自动开机 |
+| RST | （可选）D10/GPIO9 | 未接则走软复位；接线后把 `BOARD_MODEM_RST_GPIO` 改为 `GPIO_NUM_9` |
+| PWRKEY | 未引出 | 核心板仅 nc/rdy/rst/dtr/txd/rxd/gnd/vcc，**上电自动开机** |
+| VIN / VBAT | 独立 DCDC 3.8~4.2V | 峰值 >2A，与 MCU 电源分离 |
+| GND | 共地 | 必须与 XIAO GND 相连 |
+
+上电时序（`driver/modem_4g.c`，无 PWRKEY）：
+
+```text
+UART1 初始化 → 静默等待 4s（模组自动开机/RDY）→ 发一次 "AT" 期望 "OK"
+     └─ 失败：AT+RESET → AT+CFUN=1,1（若接 RST 则硬件复位）→ 再等 4s 重试一次
+     └─ 仍失败 → ERROR_CODE_NETWORK（交给 net_worker 指数退避，不循环拨号）
+```
+
+> DTR 由 `board_gpio_init()` 初始化为输出低电平，避免 Air780E 进入休眠；
+> 如需硬件复位，把 `BOARD_MODEM_RST_GPIO` 设为 `GPIO_NUM_9` 并接到模组 RST。
+
+### 2.5 接线示意
+
+```text
+                 ┌──────────────────────┐
+   按键 ─────────┤ GPIO0          GPIO1 ├─── BCLK ─┐
+   (→GND)        │                GPIO2 ├─── LRCLK ─┤  音频板
+                 │                GPIO3 ├─── DIN ───┤ (ICS-43434
+                 │                GPIO4 ├─── SD ◄───┤  + MAX98357)
+                 │                GPIO7 ├─── SD_MODE┘
+                 │  XIAO ESP32-S3        │
+                 │                GPIO5 ├─── TX ───► Air780E RXD
+                 │                GPIO6 ├─── RX ◄─── Air780E TXD
+                 │                GPIO8 ├─── DTR ──► Air780E DTR（低=唤醒）
+                 │               3V3   ├───► 音频板 VCC
+                 │               GND   ├───► 公共地
+                 └──────────────────────┘
+```
+
+> PWRKEY 未引出：4G 模组与 MCU 同时上电，模组自动开机；`D6/GPIO43` 空出。
 
 ---
 
 ## 3. 核心函数与调用关系
 
-### 3.1 `app_main` 调用树（当前固件）
+### 3.1 `app_main` 调用树
 
 ```text
-app_main()
-├── nvs_boot()                         → nvs_flash_init / nvs_flash_erase
-├── resolve_device_id()                → nvs_open("netcfg","deviceId") / esp_read_mac
+app_main()                                    app/main.c
+├── nvs_boot()                                → nvs_flash_init / nvs_flash_erase
+├── resolve_device_id()                       → nvs_open("netcfg","deviceId") / esp_read_mac
 ├── provisioning_boot()
-│   ├── wifi_setup_connect_sta()
-│   │   ├── read_nvs_text(wifi_ssid/wifi_password)
-│   │   ├── wifi_core_init()           → esp_netif_init / esp_event_loop_create_default
-│   │   │                                / esp_wifi_init / 注册 WIFI_EVENT、IP_EVENT
-│   │   └── wifi_try_sta()             → esp_wifi_set_mode(STA) → start → connect
-│   │                                    → xEventGroupWaitBits(15s)
-│   ├── ble_prov_start()               → protocomm_new / set_version / add_endpoint
-│   │                                    / protocomm_ble_start(NimBLE)
-│   └── wifi_setup_start_portal()      → esp_wifi_set_mode(APSTA) / esp_wifi_start
-│       ├── build_portal_html()        → esp_wifi_scan_start + 内嵌 HTML
-│       ├── portal_start_http()        → httpd_start + /、/configure、/*
-│       └── xTaskCreate(dns_hijack_task)
-├── ble_beacon_boot() → ble_beacon_start()   → nimble_port_init / GATT 注册 / 广播
-├── fs_mount()                         → esp_vfs_littlefs_register
-└── xTaskCreate(test_button_task)      → gpio_config(GPIO0) + 轮询
-    └── test_network_pipeline()
-        ├── modem_ensure_online()      → modem_4g_init / power_on / modem_connect_network
-        ├── modem_mqtt_publish()       → AT+MCONFIG…MPUB…MDISCONNECT
-        └── upload_file_via_http()     → AT+HTTPINIT…HTTPACTION
+│   ├── wifi_setup_connect_sta()              → service/wifi_setup.c（STA，15s 超时）
+│   ├── ble_prov_start()                      → service/ble_prov.c（protocomm + NimBLE）
+│   └── wifi_setup_start_portal()             → APSTA + dns_hijack_task + httpd
+├── ble_boot() → ble_service_start()          → service/ble_service.c（入网成功才启动）
+└── xTaskCreate(app_task, 栈 8192B)
+    ├── app_state_init()                      app/app_state.c
+    │   ├── board_gpio_init()                 driver/board_gpio.c
+    │   ├── audio_service_init()              service/audio_service.c（i2s_audio + prompt_player）
+    │   ├── fs_littlefs_mount()               driver/fs_littlefs.c
+    │   ├── recorder_init()                   service/recorder.c（PSRAM 环形缓冲）
+    │   ├── net_service_init()                service/net_service.c（离线队列/APN 列表/topic/互斥量）
+    │   └── net_service_start()               → xTaskCreate(net_worker)
+    │        └── net_worker 每 60s：warmup（受退避约束）→ 成功后 flush_offline
+    └── 主循环：app_state_tick(now) 每 20ms
+        ├── button_poll()                     driver/button.c（30ms 去抖 + 3s 长按）
+        ├── call_flow_*()                     domain/call_flow.c（取消窗口/录音判定）
+        ├── audio_service_*()                 service/audio_service.c（播报/采集/读数）
+        ├── recorder_*()                      service/recorder.c（编码/分片）
+        └── net_service_deliver()             service/net_service.c（上传/离线入队）
 ```
 
-### 3.2 录音链路（设计接线顺序）
+> 配网模式（`PROVISIONING`）：`app_state_init` 只切换状态即返回，
+> 音频/录音/4G 全部不初始化；`app_main` 阻塞在 `prov_sync_wait_configured()`。
+
+### 3.2 录音链路（`app_state` 驱动，已接线）
 
 ```text
-[按键任务 20~50ms 轮询]
-button_poll(&btn, board_button_pressed(), now_ms)      board/button.c：30ms 去抖 + 3s 长按
-        │  BUTTON_EVENT_PRESSED
+[app 任务 20ms 周期] app_state_tick(now)                      app/app_state.c
+        │ s_state == IDLE
+        ├─ button_poll(&btn, board_button_pressed(), now)      driver/button.c：30ms 去抖 + 3s 长按
+        │      └ BUTTON_EVENT_PRESSED
+        │          ├ make_event_id() → "evt<8hex><4hex>"
+        │          ├ enter_state(PROMPTING)
+        │          └ call_flow_button_down(&flow, now)         domain/call_flow.c
+        │                ├ notify_prompt(PLEASE_SPEAK)
+        │                │    → audio_service_prompt() → prompt_player_play()（I2S TX 播「请说」）
+        │                └ on_record_start()
         ▼
-call_flow_button_down(&flow, now_ms)                   app/call_flow.c
-        │  1) recorder_timing_begin_record()
-        │  2) on_prompt(PLEASE_SPEAK)  → prompt_player_play()（I2S TX 播「请说」）
-        │  3) on_record_start()
-        ▼
-recorder_start(&rec, event_id, now_ms)                 app/recorder.c：建 Opus 编码器 + chunk_0.opus
-i2s_audio_rx_enable(true)                              board/i2s_audio.c：创建 RX 通道（SD_MODE=0）
+on_record_start()                                              app/app_state.c
+ ├─ recorder_start(&rec, event_id, now)                        service/recorder.c：建 Opus 编码器 + chunk_0.opus
+ ├─ audio_service_capture_begin()                              service/audio_service.c → board_speaker_enable(false)
+ │                                                            → i2s_audio_rx_enable(true)（driver/i2s_audio.c）
+ └─ enter_state(RECORDING)
         │
-        ▼  [音频任务 20ms 周期]
-i2s_audio_read(dst, 320, &n, timeout)                  → 32bit slot 右移 16 位
-recorder_push_pcm(&rec, dst, n)                        → 写入 PSRAM 环形缓冲（满则 overflow）
-call_flow_audio_frame(&flow, now_ms, has_voice)        → 8s 静音 / 180s / 600s 判定
-recorder_process(&rec, now_ms)                         → 取 320 样本 → opus_encode → 2B 长度前缀
-                                                         → staging 攒 10 帧 → PSRAM spool
-        │  录音结束（静音/上限/手动按键）
+        ▼  [每 tick] tick_recording(now)
+audio_service_read(frame, 320, &got, 5ms)                      → 32bit slot 右移 16 位
+recorder_push_pcm(&rec, frame, got)                            → PSRAM 环形缓冲（满则 overflow）
+recorder_process(&rec, now)                                    → 320 样本 → opus_encode → 2B 长度前缀
+                                                                 → staging 攒 10 帧 → PSRAM spool
+call_flow_audio_frame(&flow, now, audio_service_has_voice())   → 8s 静音 / 180s / 600s 判定
+        │  录音结束（静音/上限/手动短按/长按取消）
         ▼
-call_flow → finish_and_upload()
- ├── on_record_stop() → i2s_audio_rx_enable(false) + recorder_stop()（写 manifest.json + spool 落盘）
+call_flow → finish_and_upload() / cancel_recording()
+ ├── on_record_stop() → audio_service_capture_end() + recorder_stop()（写 manifest.json + spool 落盘）
  ├── on_prompt(RECORDED_SENDING)
- └── on_upload()
-     ├── modem_mqtt_publish(topic, json)        → CALL_TRIGGERED / OFFLINE_BACKFILL
-     ├── oss_upload_audio() 或 upload_file_via_http()
-     └── call_flow_upload_done(flow, now_ms, ok)
-          └── 失败：offline_queue_enqueue() 落盘，下次心跳补传
+ └── on_upload() → s_upload_pending = true, enter_state(UPLOADING)
+        │
+        ▼  [下一 tick] tick_uploading(now)
+prepare_event() → net_service_deliver(&event, rec.event_dir)   service/net_service.c
+ ├─ Wi-Fi 在线 → oss_upload_audio() 回填 audio_ref
+ ├─ 4G → modem_mqtt_publish(topic, json)
+ ├─ 成功 → recorder_discard() 删除音频 + call_flow_upload_done(true) → IDLE
+ └─ 失败 → offline_queue_enqueue() → call_flow_upload_done(false) → OFFLINE_STORE → IDLE
 ```
 
-取消路径：`recorder_timing_in_cancel_window()`（5s 内短按）或 `recorder_timing_long_press_cancels()`（长按 3s）
+取消路径：`recorder_timing_in_cancel_window()`（5s 内再次短按）或 `recorder_timing_long_press_cancels()`（长按 3s）
 → `cancel_recording()` → `on_discard` → `recorder_discard()` 删除全部分片，**绝不调用 `on_upload`**（`G-25`）。
 
-### 3.3 4G 通信链路
+### 3.3 4G 通信链路（后台任务 + 指数退避）
 
 ```text
-modem_connect_network(&modem)                          comm/modem_4g.c
-├── at_send_command_ex("AT+CPIN?", "+CPIN: READY", 3s, resp, sizeof resp)   最多 15 次 × 2s
-├── at_send_command_ex("AT+CSQ", "+CSQ:", …) + parse_int_after(resp,"+CSQ:",&csq)   CSQ=99 重试
-├── at_send_command_ex("AT+CREG?", "+CREG:", …) + parse_creg_stat(resp,&stat)   stat∈{1,5}
-├── at_send_command("AT+CGATT=1", "OK", …)
-├── at_send_command("AT+CSTT=\"<apn>\"", "OK", …)
-├── at_send_command("AT+CIICR", "OK", 30s)
-└── at_send_command_ex("AT+CIFSR", "", …) + extract_ipv4(resp, ip, sizeof ip)
+net_worker_task（栈 8192B，优先级 4，每 60s 一轮）      service/net_service.c
+├── !modem_online → net_service_warmup()
+│   ├── next_attempt_ms > now → 直接返回（退避窗口内 0 条 AT）
+│   ├── 选APN：apn_list[apn_index]（主用 NVS apn → 备用 apn2 → 3GNET/CTNET）
+│   └── modem_4g_power_on() + modem_connect_network()     driver/modem_4g.c
+│       ├── 等待 4s（无 PWRKEY，模组上电自动开机）→ at_send_command("AT", "OK")
+│       │    └─ 失败 → AT+RESET / AT+CFUN=1,1（或硬件 RST）→ 再等 4s 重试一次
+│       ├── at_send_command_ex("AT+CPIN?", "+CPIN: READY", 3s)   最多 15 次 × 2s
+│       ├── at_send_command_ex("AT+CSQ", "+CSQ:", …)            CSQ=99 重试
+│       ├── at_send_command_ex("AT+CREG?", "+CREG:", …)         stat∈{1,5}
+│       ├── at_send_command("AT+CGATT=1", "OK", …)
+│       ├── at_send_command("AT+CSTT=\"<apn>\"", "OK", …)       失败识别 +CME ERROR
+│       ├── at_send_command("AT+CIICR", "OK", 30s)
+│       └── at_send_command_ex("AT+CIFSR", "", …) + extract_ipv4
+└── 失败 → schedule_retry()：5 → 15 → 30 → 60 分钟退避，并轮换下一个 APN
+
+AT 日志默认关闭逐条收发：仅 release 保留里程碑（SIM READY/网络已注册/IP/失败），
+定义 CONFIG_MODEM_DEBUG_AT 后恢复 AT>/AT< 全量日志（debug 环境已开启）。
 ```
 
-AT 原语（`comm/modem_4g.c`，导出给 `http_uploader`）：
+AT 原语（`driver/modem_4g.c`，导出给 `service/http_uploader`）：
 
 | 函数 | 作用 | 关键行为 |
 |---|---|---|
@@ -188,28 +299,34 @@ HTTP 上传：`upload_file_via_http(url, filepath)` → `HTTPINIT` → `HTTPPARA
 
 | 文件 | 关键导出 | 职责 |
 |---|---|---|
-| `app/main.c` | `app_main` | 启动编排、按键测试任务 |
-| `app/call_flow.c` | `call_flow_*` | 呼叫状态机（IDLE/RECORDING/UPLOADING/SLEEP），纯逻辑 + ops 注入 |
-| `app/recorder_timing.c` | `recorder_timing_*` | 静音/时长/取消窗口判定（主机可测） |
-| `app/recorder.c` | `recorder_init/start/push_pcm/process/stop/discard` | PCM → Opus → LittleFS 分片 |
-| `app/opus_chunk.c` | `opus_chunk_begin/append_packet/should_cut` | `[uint16 len][packet]` 分片格式 |
-| `app/prompt_player.c` | `prompt_player_play` | 固定提示音（E-31） |
-| `board/board_gpio.c` | `board_gpio_init`、`board_speaker_enable`、`board_modem_power_enable` | 引脚与电源控制 |
-| `board/button.c` | `button_poll` | 去抖 + 短按/长按事件 |
-| `board/i2s_audio.c` | `i2s_audio_init/read/write/rx_enable` | I2S 分时复用 |
-| `comm/modem_4g.c` | `modem_4g_*`、`modem_mqtt_publish`、`modem_at_*` | 4G AT + MQTT/HTTP 通道 |
-| `comm/http_uploader.c` | `upload_file_via_http` | HTTP 文件上传，成功删文件 |
-| `comm/wifi_setup.c` | `wifi_setup_*` | STA 优先 + AP 门户配网 |
-| `comm/ble_prov.c` | `ble_prov_start/stop/active` | BLE 配网（protocomm + NimBLE） |
-| `ble/ble_beacon.c` | `ble_beacon_start/stop/token` | 身份信标 + 离线中继（0xFFF1~0xFFF3） |
-| `comm/event_serializer.c` | `event_serialize` | 固定字段序 JSON，>512B 整体拒发 |
-| `comm/device_mqtt_client.c` | `mqtt_client_init/publish_event` | topic/clientId 构造 + 短连接发布 |
-| `comm/net_transport.c` | `net_transport_connect/publish/close` | Wi-Fi / 4G 统一传输接口 |
-| `comm/offline_queue.c` + `_littlefs.c` | `offline_queue_init/enqueue/dequeue/ack` | `<eventId>.evt` 落盘队列 |
-| `comm/oss_client.c` | `oss_upload_audio` | 分片上传 OSS，输出 `audioRef` |
-| `comm/provisioning.c` | `provisioning_load/ensure_configured` | NVS 读取 + 串口 CLI 配网（主机可测） |
-| `power/power_mgmt.c` | `power_mgmt_enter_deep_sleep` | 看门狗、状态保存、EXT1/定时唤醒 |
-| `nfc/nfc_st25r3916.c` | `nfc_init/verify/power_off` | ST25R3916 抽象（当前为模拟实现） |
+| `app/main.c` | `app_main` | 启动编排、入网决策、创建业务任务 |
+| `app/app_state.c` | `app_state_init/tick/current/name` | 业务状态机（INIT/IDLE/PROMPTING/RECORDING/UPLOADING/OFFLINE_STORE/PROVISIONING） |
+| `domain/call_flow.c` | `call_flow_*` | 按键/取消/长按/录音状态（纯逻辑 + ops 注入） |
+| `domain/recorder_timing.c` | `recorder_timing_*` | 静音/时长/取消窗口判定（主机可测） |
+| `domain/event_serializer.c` | `event_serialize` | 固定字段序 JSON，>512B 整体拒发 |
+| `domain/opus_chunk.c` | `opus_chunk_begin/append_packet/should_cut` | `[uint16 len][packet]` 分片格式 |
+| `domain/offline_queue.c` | `offline_queue_init/enqueue/dequeue/ack` | 离线队列纯逻辑（可注入后端） |
+| `service/audio_service.c` | `audio_service_init/prompt/capture_*/read/has_voice` | I2S 采集/放音与提示音门面 |
+| `service/recorder.c` | `recorder_init/start/push_pcm/process/stop/discard` | PCM → Opus → LittleFS 分片 |
+| `service/prompt_player.c` | `prompt_player_play` | 固定提示音（E-31） |
+| `service/net_service.c` | `net_service_init/start/warmup/deliver/flush_offline` | MQTT/HTTP 上传 + 离线队列 + 后台拨号与指数退避 |
+| `service/prov_sync.c` | `prov_sync_init/signal_configured/wait_configured` | 配网完成事件组（BLE/AP → app_main） |
+| `service/ble_service.c` | `ble_service_start/stop/token` | 身份信标 + 离线中继（0xFFF1~0xFFF3） |
+| `service/ble_prov.c` | `ble_prov_start/stop/active` | BLE 配网（protocomm + NimBLE） |
+| `service/wifi_setup.c` | `wifi_setup_*` | STA 优先 + AP 门户配网 |
+| `service/device_mqtt_client.c` | `mqtt_client_init/publish_event` | topic/clientId 构造 + 短连接发布 |
+| `service/net_transport.c` | `net_transport_connect/publish/close` | Wi-Fi / 4G 统一传输接口 |
+| `service/http_uploader.c` | `upload_file_via_http` | HTTP 文件上传，成功删文件 |
+| `service/oss_client.c` | `oss_upload_audio` | 分片上传 OSS，输出 `audioRef` |
+| `service/offline_queue_littlefs.c` | `offline_queue_littlefs_backend` | 队列的 LittleFS 后端 |
+| `service/provisioning.c` | `provisioning_load/ensure_configured` | NVS 读取 + 串口 CLI 配网（主机可测） |
+| `driver/board_gpio.c` | `board_gpio_init`、`board_speaker_enable`、`board_modem_power_enable` | 引脚与电源控制 |
+| `driver/button.c` | `button_poll` | 去抖 + 短按/长按事件 |
+| `driver/i2s_audio.c` | `i2s_audio_init/read/write/rx_enable` | I2S 分时复用 |
+| `driver/modem_4g.c` | `modem_4g_*`、`modem_mqtt_publish`、`modem_at_*` | 4G AT + MQTT/HTTP 通道 |
+| `driver/fs_littlefs.c` | `fs_littlefs_mount/unmount/mounted` | LittleFS 挂载 |
+| `driver/power_mgmt.c` | `power_mgmt_enter_deep_sleep` | 看门狗、状态保存、EXT1/定时唤醒 |
+| `driver/nfc_st25r3916.c` | `nfc_init/verify/power_off` | ST25R3916 抽象（当前为模拟实现） |
 
 ---
 
@@ -254,23 +371,25 @@ HTTP 上传：`upload_file_via_http(url, filepath)` → `HTTPINIT` → `HTTPPARA
 
 ## 5. 配网逻辑
 
-### 5.1 BLE 配网（无屏首选，`comm/ble_prov.c`）
+### 5.1 BLE 配网（辅助通道，`service/ble_prov.c`）
 
 | 项 | 实现 |
 |---|---|
 | 协议栈 | `protocomm` + `protocomm_ble`（NimBLE transport） |
 | 广播名 | `ElderCall-` + deviceId 后 4 位 |
 | 服务 UUID | `b4df5a1c-3f6b-f34f-a28a-69690000`，特征 UUID 第 12/13 字节替换为端点号 |
+| 小程序可见 UUID | `0000FF01-6969-8AA2-4FF3-6B3F1C5ADFB4`（wifi-config，服务与特征同 UUID） |
 | 端点 | `proto-ver`(0xFEFF) / `wifi-config`(0xFF01) |
 | 入参 | JSON `{"ssid":"...","password":"..."}` |
+| 分片 | 微信单次写入 ≤20 字节；固件按会话累计，收齐完整 JSON 后回 `{"ok":true}` |
 | 安全 | 特征 `READ_ENC|WRITE_ENC`，必须完成 LE Secure Connections 配对 |
 | 落盘 | `wifi_setup_save_credentials()` → NVS `netcfg/wifi_ssid|wifi_password` |
-| 收尾 | `wifi_setup_schedule_restart()` → `esp_timer` 1s → `esp_restart()` |
+| 收尾 | `prov_sync_signal_configured()` 置位 → `app_main` 阻塞解除 → 1s 后 `esp_restart()`（广播在重启前保持） |
 | 核心函数 | `ble_prov_start()` / `wifi_config_handler()` / `ble_prov_stop()` |
 
 调试说明见 [miniprogram/docs/ble-provisioning-mock.md](../miniprogram/docs/ble-provisioning-mock.md)。
 
-### 5.2 AP 门户配网（备选，`comm/wifi_setup.c`）
+### 5.2 AP 门户配网（优先，`service/wifi_setup.c`）
 
 | 项 | 实现 |
 |---|---|
@@ -279,10 +398,13 @@ HTTP 上传：`upload_file_via_http(url, filepath)` → `HTTPINIT` → `HTTPPARA
 | 网关 | `192.168.4.1` |
 | DNS | `dns_hijack_task()` 监听 UDP 53，所有 A 记录应答 `192.168.4.1` |
 | HTTP | `esp_http_server` :80；`GET /` 返回内嵌 HTML；`POST /configure` 解析 JSON |
-| 落盘与重启 | `wifi_setup_save_credentials()` + `wifi_setup_schedule_restart()` |
+| 落盘与重启 | `wifi_setup_save_credentials()` + `prov_sync_signal_configured()` → 主任务 1s 后重启 |
 | 核心函数 | `wifi_setup_start_portal()` / `portal_configure_handler()` / `build_portal_html()` |
 
-### 5.3 身份信标与离线中继（`ble/ble_beacon.c`）
+> 并发：`provisioning_boot` 先启动 AP 门户，再启动 BLE 配网（`CONFIG_ESP_COEX_SW_COEXIST_ENABLE=y`），
+> 两条通道同时可用；小程序默认走 AP Tab，蓝牙 Tab 作为无热点环境的后备。
+
+### 5.3 身份信标与离线中继（`service/ble_service.c`）
 
 | 特征 | 属性 | 作用 |
 |---|---|---|
@@ -306,18 +428,47 @@ npm run check:firmware                               # 主机 Unity 单测（nat
 
 | 环境 | 用途 |
 |---|---|
-| `release` | 发布构建（INFO 日志，`sdkconfig.release`） |
-| `debug` | 调试构建（详细日志） |
-| `native` | 主机单测，仅编译 `comm/offline_queue.c`、`recorder_timing.c`、`call_flow.c` 等可移植模块 |
+| `release` | 发布构建（INFO 日志，剔除逐条 AT 与 I2S 引脚明细） |
+| `debug` | 调试构建（`-DCONFIG_MODEM_DEBUG_AT=1 -DFIRMWARE_VERBOSE_LOG=1`，恢复 AT 收发与引脚日志） |
+| `native` | 主机单测，仅编译 `domain/offline_queue.c`、`domain/recorder_timing.c`、`domain/call_flow.c` 等可移植模块 |
 
 启动日志关键行：
 
 ```text
-hw_test: deviceId=XIAO-A1B2C3
-wifi_setup: Wi-Fi 已连接，可进入业务主循环          # 或
-ble_prov: BLE 配网广播中: ElderCall-1B2C
-ble_beacon: BLE beacon started, svc=0xFFF0 token=0xFFF1 relay=0xFFF2 ack=0xFFF3
-hw_test: LittleFS mounted at /littlefs
+main: ==== elder call device firmware v0.1.0 (4-layer) ====
+main: deviceId=XIAO-A1B2C3
+wifi_setup: STA 已连接，可进入业务主循环              # 或
+ble_prov: BLE 配网广播中: ElderCall-1B2C，加密连接后写入 wifi-config 特征提交 SSID/密码
+main: 业务已挂起，等待配网完成（BLE/AP 保持开启）     # 配网模式
+app_state: INIT -> PROVISIONING
+ble_service: BLE beacon started, svc=0xFFF0 token=0xFFF1 relay=0xFFF2 ack=0xFFF3
+fs_littlefs: LittleFS mounted at /littlefs
+net_service: deviceId=XIAO-A1B2C3 topic=v1/devices/XIAO-A1B2C3/events apn=CMNET（备用 2 个）
+net_service: 网络任务已启动（失败退避 5/15/30/60 分钟）
+modem_4g: SIM READY
+modem_4g: 网络已注册 (CREG=1)
+modem_4g: 4G 联网成功，IP: 10.x.x.x
+net_service: 4G 已联网（APN=CMNET）
+app_state: INIT -> IDLE
+app_state: INIT 完成 -> IDLE（Wi-Fi=离线，4G=在线，离线积压 0 条）
+app_state: IDLE -> PROMPTING                          # 按键触发
+app_state: PROMPTING -> RECORDING
+app_state: RECORDING -> UPLOADING
+app_state: UPLOADING -> IDLE                          # 成功
+# 4G 失败示例（不再每分钟重拨）：
+# net_service: 4G 离线：拨号失败（SIM 欠费 / APN 不匹配 / 信号弱）；5 分钟后重试（连续失败 1 次，APN=CMNET）
+# net_service: 下次重试改用 APN: 3GNET
+# 或失败：app_state: UPLOADING -> OFFLINE_STORE / net_service: 事件已离线保存: evtxxxxxxxx
+```
+
+状态机全流程（串口可直接观察）：
+
+```text
+INIT ─► IDLE ─按键─► PROMPTING ─播报─► RECORDING ─结束─► UPLOADING ─成功─► IDLE
+                                                   │失败
+                                                   └─► OFFLINE_STORE ─► IDLE
+
+无凭据/STA 超时 ─► PROVISIONING（BLE/AP 常开）─配网写入─► 1s 重启 ─► INIT
 ```
 
 约束提示：`src/CMakeLists.txt` 用 `FILE(GLOB_RECURSE src/*.*)` 收集源文件，新增 `.c` 无需登记；

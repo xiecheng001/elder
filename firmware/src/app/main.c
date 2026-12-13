@@ -1,286 +1,56 @@
 /**
  * @file main.c
- * @brief 纯音频硬件自检固件（临时测试版本）——循环播放内嵌中文语音。
+ * @brief 系统入口（应用层）：初始化编排、入网决策、主循环。
+ * @rule E-25 deviceId 从 NVS/MAC 派生，禁止硬编码
+ * @rule E-12 无 Wi-Fi 凭据时进入配网，业务录音走离线队列
  *
- * 已屏蔽全部业务功能：按键、4G、NFC、MQTT、配网、LittleFS、正常录音上传流程均不初始化。
- * 每轮：
- *   1. 把 SD(GPIO4) 推挽拉高，使能功放；
- *   2. 从 DIN=GPIO3 播放内嵌的 16kHz 单声道语音 PCM；
- *   3. 间隔 3 秒后重复。
- *
- * 当前接线（仅接音频模块）：
- *   D0 (GPIO1) -> BCLK
- *   D1 (GPIO2) -> LRCLK / WS
- *   D2 (GPIO3) -> DIN（功放数据输入，MCU 输出）
- *   D3 (GPIO4) -> SD（功放使能，拉高有效）
+ * 启动顺序：
+ *   1) NVS ->  2) deviceId -> 3) 入网（STA 15s / AP 门户优先 + BLE 配网辅助）
+ *   4) 入网成功才启动 BLE 信标（配网与信标互斥）
+ *   5) 配网模式：app_main 阻塞等待 prov_sync 事件位，收到配置后 1s 重启，
+ *      期间业务状态机停在 PROVISIONING，绝不拨号/录音
+ *   6) 已入网：app_state_init（INIT -> IDLE）→ 20ms tick 主循环
  */
 
-#include <stdbool.h>
-#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
-#include "driver/gpio.h"
-#include "esp_littlefs.h"
+#include "app/app_state.h"
 #include "esp_log.h"
 #include "esp_mac.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs.h"
 #include "nvs_flash.h"
+#include "service/ble_prov.h"
+#include "service/ble_service.h"
+#include "service/prov_sync.h"
+#include "service/wifi_setup.h"
 
-#include "ble/ble_beacon.h"
-#include "board/board_gpio.h"
-#include "board/i2s_audio.h"
-#include "comm/ble_prov.h"
-#include "comm/http_uploader.h"
-#include "comm/modem_4g.h"
-#include "comm/wifi_setup.h"
-#include "voice_pcm.h"
+#define APP_FIRMWARE_VERSION "0.1.0"
+#define APP_TASK_STACK_BYTES 8192
+#define APP_TASK_PRIORITY 5
+#define APP_TICK_MS 20
+#define APP_PROV_RESTART_DELAY_MS 1000
 
-#define TEST_GAP_MS 3000u
-#define TEST_WRITE_CHUNK_SAMPLES 1024u
-
-/* 临时：1=开机执行 4G 联网自检；0=关闭（改为按键触发 MQTT+HTTP 全链路） */
-#define MODEM_AT_TEST_ON_BOOT 0
-#define AUDIO_TEST_ENABLE 0
-
-/* 无凭据时的配网方式：1=BLE 配网（Task 1）；0=AP Captive Portal（备选方案）。
- * BLE 配网失败（协议栈初始化异常）会自动降级到 AP 配网。 */
+/* 1=AP 门户优先 + BLE 配网辅助（两条通道同时可用）；0=仅 AP Captive Portal。 */
 #define WIFI_PROV_BLE_ENABLE 1
 
-/* 测试 APN：移动 CMNET / 联通 3GNET / 电信 CTNET */
-#define TEST_APN "CMNET"
-/* 后端对接前的公网测试地址（可替换为自有 broker / 上传接口） */
-#define TEST_MQTT_TOPIC_PREFIX "v1/devices/%s/events"
-#define TEST_HTTP_UPLOAD_URL "http://httpbin.org/post"
-#define TEST_UPLOAD_FILE "/littlefs/test_upload.bin"
-#define TEST_UPLOAD_FILE_BYTES 1024u
+/** 启动阶段的入网结果 */
+typedef enum {
+    BOOT_NET_WIFI = 0,   /**< STA 已拿到 IP，可启动信标与业务 */
+    BOOT_NET_PROVISION,  /**< 已进入 BLE/AP 配网，等待配置 */
+    BOOT_NET_OFFLINE,    /**< 配网也启动失败，离线执行业务 */
+} boot_net_t;
 
-static const char *k_tag = "hw_test";
-
-static modem_4g_t s_modem;
-static bool s_modem_ready = false;
-static bool s_fs_ready = false;
+static const char *k_tag = "main";
 static char s_device_id[33] = "XIAO-TEST";
+static bool s_wifi_online;
+static bool s_boot_provisioning;
 
-/** 推挽强驱动：用于给 SD 脚施加确定的高/低电平 */
-static void pin_drive(int gpio_num, bool high)
-{
-    gpio_config_t cfg = {
-        .pin_bit_mask = 1ULL << gpio_num,
-        .mode = GPIO_MODE_OUTPUT,
-        .pull_up_en = GPIO_PULLUP_DISABLE,
-        .pull_down_en = GPIO_PULLDOWN_DISABLE,
-        .intr_type = GPIO_INTR_DISABLE,
-    };
-
-    (void)gpio_config(&cfg);
-    (void)gpio_set_level(gpio_num, high ? 1 : 0);
-}
-
-#if AUDIO_TEST_ENABLE
-/**
- * @brief 通过指定 DOUT 引脚播放内嵌语音，播放完毕后销毁 TX 通道。
- */
-static error_code_t test_play_voice(int dout_gpio)
-{
-    const uint32_t total = (uint32_t)kVoicePcmSamples;
-    uint32_t offset = 0;
-
-    i2s_audio_test_set_tx_dout(dout_gpio);
-    ESP_LOGI(k_tag, "TEST: play voice, %u samples (%ums @%dHz)",
-             (unsigned)total,
-             (unsigned)((uint64_t)total * 1000u / (uint32_t)I2S_AUDIO_SAMPLE_RATE),
-             (int)I2S_AUDIO_SAMPLE_RATE);
-
-    while (offset < total) {
-        uint32_t chunk = total - offset;
-        error_code_t result;
-
-        if (chunk > TEST_WRITE_CHUNK_SAMPLES) {
-            chunk = TEST_WRITE_CHUNK_SAMPLES;
-        }
-        /* 首次调用会创建并使能 TX 通道（master, 16000Hz） */
-        result = i2s_audio_write(&kVoicePcm[offset], chunk, 2000);
-        if (result != ERROR_CODE_NONE) {
-            ESP_LOGE(k_tag, "TEST: voice write failed: %d", (int)result);
-            i2s_audio_deinit();
-            return result;
-        }
-        offset += chunk;
-    }
-
-    /* 播放结束：禁用并销毁 TX 通道 */
-    i2s_audio_deinit();
-    ESP_LOGI(k_tag, "TEST: voice played");
-    return ERROR_CODE_NONE;
-}
-#endif /* AUDIO_TEST_ENABLE */
-
-/**
- * @brief 确保 4G 已上电并完成 PDP 激活（幂等，供按键重复触发）。
- */
-static error_code_t modem_ensure_online(void)
-{
-    modem_4g_config_t config;
-    error_code_t result;
-
-    if (s_modem_ready && modem_4g_get_status(&s_modem) == MODEM_4G_STATE_PDP_ACTIVE) {
-        return ERROR_CODE_NONE;
-    }
-    if (!s_modem_ready) {
-        memset(&config, 0, sizeof(config));
-        (void)strncpy(config.apn, TEST_APN, sizeof(config.apn) - 1u);
-        config.pdp_context_id = 1;
-        config.power_key_gpio = (uint8_t)BOARD_MODEM_PWR_KEY_GPIO;
-        config.uart_tx_gpio = 5;
-        config.uart_rx_gpio = 6;
-        config.baud_rate = 115200;
-
-        /* PWRKEY 空闲保持高（释放），由 modem_4g_power_on 输出低脉冲 */
-        pin_drive(BOARD_MODEM_PWR_KEY_GPIO, true);
-        if (modem_4g_init(&s_modem, &config, NULL) != ERROR_CODE_NONE) {
-            ESP_LOGE(k_tag, "MODEM init failed");
-            return ERROR_CODE_INTERNAL;
-        }
-        s_modem_ready = true;
-    }
-
-    result = modem_4g_power_on(&s_modem);
-    if (result != ERROR_CODE_NONE) {
-        ESP_LOGE(k_tag, "MODEM AT handshake FAILED: %d", (int)result);
-        return result;
-    }
-    result = modem_connect_network(&s_modem);
-    if (result != ERROR_CODE_NONE) {
-        ESP_LOGE(k_tag, "4G 联网失败: %d", (int)result);
-        return result;
-    }
-    ESP_LOGI(k_tag, "4G 在线, state=%s",
-             modem_4g_state_name(modem_4g_get_status(&s_modem)));
-    return ERROR_CODE_NONE;
-}
-
-/** 挂载 LittleFS（录音分片所在分区），供 HTTP 上传读取文件。 */
-static void fs_mount(void)
-{
-    esp_vfs_littlefs_conf_t conf = {
-        .base_path = "/littlefs",
-        .partition_label = "littlefs",
-        .format_if_mount_failed = true,
-        .dont_mount = false,
-    };
-    esp_err_t err = esp_vfs_littlefs_register(&conf);
-
-    if (err == ESP_OK) {
-        s_fs_ready = true;
-        ESP_LOGI(k_tag, "LittleFS mounted at /littlefs");
-    } else {
-        ESP_LOGE(k_tag, "LittleFS mount failed: %d", err);
-    }
-}
-
-/** 生成 1KB 测试文件（若已存在则复用），模拟录音分片。 */
-static bool ensure_test_file(void)
-{
-    FILE *file = fopen(TEST_UPLOAD_FILE, "rb");
-    uint8_t buffer[256];
-    size_t written = 0;
-    size_t i;
-
-    if (file != NULL) {
-        (void)fclose(file);
-        return true;
-    }
-    file = fopen(TEST_UPLOAD_FILE, "wb");
-    if (file == NULL) {
-        ESP_LOGE(k_tag, "创建测试文件失败: %s", TEST_UPLOAD_FILE);
-        return false;
-    }
-    for (i = 0; i < sizeof(buffer); i++) {
-        buffer[i] = (uint8_t)(i & 0xFFu);
-    }
-    while (written < TEST_UPLOAD_FILE_BYTES) {
-        written += fwrite(buffer, 1, sizeof(buffer), file);
-    }
-    (void)fclose(file);
-    ESP_LOGI(k_tag, "测试文件已生成: %s (%u 字节)", TEST_UPLOAD_FILE,
-             (unsigned)TEST_UPLOAD_FILE_BYTES);
-    return true;
-}
-
-/**
- * @brief Task 3 的纯 4G 联调流水线：MQTT 上报 CALL_TRIGGERED -> HTTP 上传录音分片。
- *        与业务 on_upload 的顺序一致，便于串口直接观察 AT 交互与结果。
- */
-static void test_network_pipeline(void)
-{
-    char topic[96];
-    char json[256];
-    uint32_t seq = (uint32_t)(esp_timer_get_time() / 1000);
-
-    ESP_LOGI(k_tag, "===== 按键触发：MQTT 事件上报 + HTTP 语音上传 =====");
-    if (modem_ensure_online() != ERROR_CODE_NONE) {
-        ESP_LOGE(k_tag, "[1/2] 网络不可用，播报“网络不可用”并保留离线事件");
-        return;
-    }
-
-    /* 1. 事件上报：eventId/deviceId/type 必填 */
-    (void)snprintf(topic, sizeof(topic), TEST_MQTT_TOPIC_PREFIX, s_device_id);
-    (void)snprintf(json, sizeof(json),
-                   "{\"eventId\":\"%s-%08lx\",\"deviceId\":\"%s\",\"type\":\"CALL_TRIGGERED\"}",
-                   s_device_id, (unsigned long)seq, s_device_id);
-    if (modem_mqtt_publish(topic, json) == ERROR_CODE_NONE) {
-        ESP_LOGI(k_tag, "[1/2] MQTT CALL_TRIGGERED 上报成功");
-    } else {
-        ESP_LOGE(k_tag, "[1/2] MQTT 上报失败 -> 写入离线补传队列（事件保留）");
-    }
-
-    /* 2. 录音上传：失败时 http_uploader 会保留文件，下次开机补传 */
-    if (!s_fs_ready || !ensure_test_file()) {
-        ESP_LOGE(k_tag, "[2/2] 无法准备上传文件");
-        return;
-    }
-    if (upload_file_via_http(TEST_HTTP_UPLOAD_URL, TEST_UPLOAD_FILE) == ERROR_CODE_NONE) {
-        ESP_LOGI(k_tag, "[2/2] HTTP 语音上传成功，本地文件已删除");
-    } else {
-        ESP_LOGE(k_tag, "[2/2] HTTP 上传失败，本地文件保留待补传");
-    }
-}
-
-/** 按键（GPIO0 低有效）轮询：每次按下触发一次完整网络流水线。 */
-static void test_button_task(void *arg)
-{
-    gpio_config_t cfg = {
-        .pin_bit_mask = 1ULL << BOARD_BUTTON_GPIO,
-        .mode = GPIO_MODE_INPUT,
-        .pull_up_en = GPIO_PULLUP_ENABLE,
-        .pull_down_en = GPIO_PULLDOWN_DISABLE,
-        .intr_type = GPIO_INTR_DISABLE,
-    };
-    bool last_pressed = false;
-
-    (void)arg;
-    (void)gpio_config(&cfg);
-    ESP_LOGI(k_tag, "按键就绪：按 BOOT(GPIO0) 触发 MQTT+HTTP 测试");
-
-    while (true) {
-        bool pressed = gpio_get_level(BOARD_BUTTON_GPIO) == 0;
-
-        if (pressed && !last_pressed) {
-            vTaskDelay(pdMS_TO_TICKS(30));
-            if (gpio_get_level(BOARD_BUTTON_GPIO) == 0) {
-                test_network_pipeline();
-            }
-        }
-        last_pressed = pressed;
-        vTaskDelay(pdMS_TO_TICKS(50));
-    }
-}
-
-/** 初始化 NVS（首次/版本升级时自动格式化）。 */
+/** NVS 初始化（版本升级/首次烧录自动格式化） */
 static void nvs_boot(void)
 {
     esp_err_t err = nvs_flash_init();
@@ -294,10 +64,7 @@ static void nvs_boot(void)
     }
 }
 
-/**
- * @brief 解析 deviceId：优先 NVS(netcfg/deviceId)，未配网时用蓝牙 MAC 派生。
- * @rule E-25 设备 ID 来自配置，禁止硬编码
- */
+/** deviceId：优先 NVS(netcfg/deviceId)，否则由蓝牙 MAC 派生 XIAO-XXXXXX */
 static void resolve_device_id(void)
 {
     char device_id[33];
@@ -313,75 +80,114 @@ static void resolve_device_id(void)
     }
     if (device_id[0] == '\0') {
         uint8_t mac[6] = {0};
+
         (void)esp_read_mac(mac, ESP_MAC_BT);
         (void)snprintf(device_id, sizeof(device_id), "XIAO-%02X%02X%02X", mac[3], mac[4], mac[5]);
     }
     (void)snprintf(s_device_id, sizeof(s_device_id), "%s", device_id);
 }
 
-/** Task 1：启动 BLE 身份信标 + 离线中继（0xFFF1 token / 0xFFF2 数据 / 0xFFF3 ACK）。 */
-static void ble_beacon_boot(void)
-{
-    if (ble_beacon_start(s_device_id) != ERROR_CODE_NONE) {
-        ESP_LOGE(k_tag, "BLE beacon start failed");
-    } else {
-        ESP_LOGI(k_tag, "BLE beacon advertising, deviceId=%s", s_device_id);
-    }
-}
-
 /**
- * @brief Task 3：开机入网决策。
- *        有凭据 -> STA 连接（15s 超时）；无凭据/超时 -> BLE 配网（失败降级 AP 门户）。
- * @return true 已入网，可启动业务 BLE 信标
+ * @brief 入网决策：有凭据先连 STA（15s）；否则 AP 门户优先，BLE 配网作为辅助通道。
+ * @return BOOT_NET_WIFI 已联网；BOOT_NET_PROVISION 已进入配网；BOOT_NET_OFFLINE 全部失败
+ *
+ * 为什么 AP 优先：小程序配网页默认 AP Tab，且 iOS/安卓的 BLE 扫描受定位权限限制；
+ * AP 热点 + Captive Portal 无需额外权限，成功率最高。BLE 同时开启，作为备用通道。
  */
-static bool provisioning_boot(void)
+static boot_net_t provisioning_boot(void)
 {
+    bool portal_ok;
+    bool ble_ok = false;
+
     if (wifi_setup_connect_sta()) {
-        ESP_LOGI(k_tag, "Wi-Fi 已连接，进入业务主循环");
-        return true;
+        return BOOT_NET_WIFI;
+    }
+
+    portal_ok = (wifi_setup_start_portal(s_device_id) == WIFI_SETUP_PORTAL);
+    if (portal_ok) {
+        ESP_LOGI(k_tag, "AP 配网已开启：热点 ElderCall-XXXX，浏览器访问 192.168.4.1");
+    } else {
+        ESP_LOGW(k_tag, "AP 门户启动失败");
     }
 
 #if WIFI_PROV_BLE_ENABLE
-    if (ble_prov_start(s_device_id) == ERROR_CODE_NONE) {
-        ESP_LOGW(k_tag, "无 Wi-Fi 凭据，已进入 BLE 配网广播（ElderCall-*），等待小程序下发");
-        return false;
+    /* BLE 辅助：与 AP 共存，便于小程序蓝牙 Tab 或 AP 不可用时兜底 */
+    ble_ok = (ble_prov_start(s_device_id) == ERROR_CODE_NONE);
+    if (ble_ok) {
+        ESP_LOGI(k_tag, "BLE 配网已开启（辅助通道）");
+    } else {
+        ESP_LOGW(k_tag, "BLE 配网启动失败");
     }
-    ESP_LOGW(k_tag, "BLE 配网启动失败，降级 AP 配网");
+#else
+    (void)ble_ok;
 #endif
 
-    if (wifi_setup_start_portal(s_device_id) == WIFI_SETUP_PORTAL) {
-        ESP_LOGW(k_tag, "无 Wi-Fi 凭据，已进入 AP 配网（ElderCall-* -> 192.168.4.1）");
-    } else {
-        ESP_LOGE(k_tag, "配网启动失败，设备保持离线");
+    if (portal_ok || ble_ok) {
+        return BOOT_NET_PROVISION;
     }
-    return false;
+    ESP_LOGE(k_tag, "配网启动失败，设备离线运行（录音走离线队列）");
+    return BOOT_NET_OFFLINE;
+}
+
+/** 入网成功才启动自定义 BLE 信标 + 离线中继（NimBLE 与 BLE 配网互斥） */
+static void ble_boot(void)
+{
+    if (ble_service_start(s_device_id) != ERROR_CODE_NONE) {
+        ESP_LOGE(k_tag, "BLE 信标启动失败");
+    } else {
+        ESP_LOGI(k_tag, "BLE 信标已广播，deviceId=%s", s_device_id);
+    }
+}
+
+static void app_task(void *arg)
+{
+    error_code_t result;
+
+    (void)arg;
+    /* INIT 放在 app 任务里：PSRAM 分配需要更大的栈，且不能阻塞 app_main */
+    result = app_state_init(s_device_id, APP_FIRMWARE_VERSION, s_wifi_online, s_boot_provisioning);
+    if (result != ERROR_CODE_NONE) {
+        ESP_LOGE(k_tag, "业务初始化失败: %d，仅保持配网可用", (int)result);
+    }
+    for (;;) {
+        app_state_tick((int64_t)(esp_timer_get_time() / 1000));
+        vTaskDelay(pdMS_TO_TICKS(APP_TICK_MS));
+    }
 }
 
 void app_main(void)
 {
-    ESP_LOGI(k_tag, "==== modem 4G MQTT + HTTP test firmware ====");
-    ESP_LOGI(k_tag, "UART1: TX=GPIO5 RX=GPIO6, PWRKEY=GPIO43, APN=%s", TEST_APN);
+    boot_net_t boot;
+
+    ESP_LOGI(k_tag, "==== elder call device firmware v%s (4-layer) ====", APP_FIRMWARE_VERSION);
 
     nvs_boot();
     resolve_device_id();
     ESP_LOGI(k_tag, "deviceId=%s", s_device_id);
 
-    /* 入网成功才启动自定义 BLE 信标：BLE 配网与信标不能同时初始化 NimBLE */
-    if (provisioning_boot()) {
-        ble_beacon_boot();
-    }
-    fs_mount();
-
-#if MODEM_AT_TEST_ON_BOOT
-    (void)modem_ensure_online();
-#endif
-
-    /* 按键触发：MQTT 事件上报 -> HTTP 语音上传，串口可直接观察 AT 交互 */
-    if (xTaskCreate(test_button_task, "test_btn", 8192, NULL, 5, NULL) != pdPASS) {
-        ESP_LOGE(k_tag, "按键测试任务创建失败");
+    boot = provisioning_boot();
+    s_wifi_online = (boot == BOOT_NET_WIFI);
+    s_boot_provisioning = (boot == BOOT_NET_PROVISION);
+    if (s_wifi_online) {
+        ble_boot();
     }
 
-    while (true) {
-        vTaskDelay(pdMS_TO_TICKS(10000));
+    if (xTaskCreate(app_task, "app", APP_TASK_STACK_BYTES, NULL, APP_TASK_PRIORITY, NULL) != pdPASS) {
+        ESP_LOGE(k_tag, "app 任务创建失败");
     }
+
+    if (!s_boot_provisioning) {
+        return;
+    }
+
+    /* 配网模式：主任务阻塞等待配置；BLE 广播 / AP 热点保持开启 */
+    ESP_LOGW(k_tag, "业务已挂起，等待配网完成（BLE/AP 保持开启）");
+    if (!prov_sync_wait_configured(0)) {
+        ESP_LOGE(k_tag, "配网等待异常");
+        return;
+    }
+    /* 给配网应答留出无线发送时间，再统一重启 */
+    ESP_LOGW(k_tag, "收到配网配置，%u ms 后重启", (unsigned)APP_PROV_RESTART_DELAY_MS);
+    vTaskDelay(pdMS_TO_TICKS(APP_PROV_RESTART_DELAY_MS));
+    esp_restart();
 }
