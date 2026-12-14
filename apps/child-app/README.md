@@ -9,7 +9,7 @@ apps/child-app/src
 ├── router.ts      createWebHashHistory + 登录守卫
 ├── api.ts         axios 实例 + 全部后端调用
 ├── style.css
-└── views/         LoginView / OrderListView / OrderCreateView / OrderDetailView
+└── views/         LoginView / RegisterView / ProfileView / OrderListView / OrderCreateView / OrderDetailView
 ```
 
 ## 1. 运行
@@ -23,6 +23,7 @@ npm run build
 
 `baseURL = import.meta.env.VITE_API_BASE_URL || ''`；开发态由 `vite.config.ts` 把 `/api` 代理到 `http://localhost:3000`。
 请求拦截器注入 `Authorization: Bearer <localStorage.child_token>`；401 清理 token 并跳 `#/login`。
+微信公众号授权需配置 `VITE_WX_APPID`；未配置时微信内也走模拟 code 联调。
 
 ## 2. 路由与页面关系
 
@@ -31,8 +32,10 @@ npm run build
 | 路径 | name | 页面组件 | 说明 |
 |---|---|---|---|
 | `/` | — | — | 重定向 `/orders` |
-| `/login` | `login` | `views/LoginView.vue` | Mock 微信登录，`meta.public` |
-| `/orders` | `orders` | `views/OrderListView.vue` | 我的订单列表 + 新建入口（`?mode=self` 为自己下单） |
+| `/login` | `login` | `views/LoginView.vue` | 密码登录（默认）/ 验证码登录 / 微信登录 + 绑定手机号弹窗，`meta.public` |
+| `/register` | `register` | `views/RegisterView.vue` | 手机号 + 密码 + 验证码注册，成功后回登录页，`meta.public` |
+| `/orders` | `orders` | `views/OrderListView.vue` | 我的订单列表 + 新建入口（`?mode=self` 为自己下单），右上角「个人中心」 |
+| `/profile` | `profile` | `views/ProfileView.vue` | 个人中心：账号资料、切换身份、我的长辈（列表/解绑/添加）、设备配网指引、退出登录 |
 | `/orders/create` | `order-create` | `views/OrderCreateView.vue` | 代下单表单 |
 | `/orders/:id` | `order-detail` | `views/OrderDetailView.vue` | 详情、支付、证据、确认/异议、评价（`props: true`） |
 
@@ -44,7 +47,16 @@ npm run build
 
 | 函数 | 方法 + 路径 | 请求字段 | 返回 |
 |---|---|---|---|
-| `login(code, userId?)` | POST `/api/v1/auth/wx-login` | `{code, role:'CHILD', userId}` | `{token, userId}` → 写 `localStorage.child_token/child_user_id` |
+| `sendSmsCode(phone)` | POST `/api/v1/auth/sms/send` | `{phone}` | `{expiresIn}` |
+| `loginWithOtp(phone, otp, password?)` | POST `/api/v1/auth/login/phone-otp` | `{phone, otp, role:'CHILD', password?}` | `{token, user}` → 写 `localStorage.child_token/child_user_id` |
+| `loginWithPassword(phone, password)` | POST `/api/v1/auth/login/password` | `{phone, password}` | `{token, user}` |
+| `loginWithWechat(code)` | POST `/api/v1/auth/login/wechat` | `{code, role:'CHILD', platform:'H5'}` | `{token, user}` 或 `{needsBinding, bindingToken}` |
+| `bindPhone(bindingToken, phone, otp)` | POST `/api/v1/auth/bind-phone` | `{bindingToken, phone, otp}` | `{token, user}` |
+| `getMe()` | GET `/api/v1/users/me` | — | `{id, phone, role}`（role 为空表示未选身份） |
+| `setRole(role)` | POST `/api/v1/auth/set-role` | `{role}` | `{token, user, role}` |
+| `listElders()` | GET `/api/v1/elders` | — | `data.items`（`elderId/elderName/voiceAuthorized`） |
+| `bindElder(elderId, elderName)` | POST `/api/v1/elders/{elderId}/bind` | `{elderName, voiceAuthorized:true}` | 绑定记录 |
+| `unbindElder(elderId)` | DELETE `/api/v1/elders/{elderId}/unbind` | — | `{elderId, removed}` |
 | `listOrders()` | GET `/api/v1/orders` | query `{role:'CHILD'}` | `data.items` |
 | `getOrder(id)` | GET `/api/v1/orders/{id}` | — | `Order` |
 | `createOrder(payload)` | POST `/api/v1/orders` | `CreateOrderPayload`（见 3.1） | 新订单 |

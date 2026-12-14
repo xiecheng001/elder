@@ -150,11 +150,9 @@ Page({
   },
 
   onShow() {
-    // 从绑定页返回后自动刷新长辈列表（首次 onLoad 已在加载时不重复请求）
+    // 从长辈列表 / 绑定页返回后刷新列表
     if (this.data.isReschedule || this.data.selfOrder) return;
-    if (!this.data.eldersLoaded && !this.data.loadingElders) {
-      this.loadElders();
-    }
+    this.loadElders();
   },
 
   async loadElders() {
@@ -172,9 +170,30 @@ Page({
         elderName: elders.length ? elders[0].name : '',
         loadingElders: false,
       });
+      if (!elders.length) {
+        this.guideBindElder();
+      }
     } catch (err) {
       this.setData({ elders: [], eldersLoaded: true, loadingElders: false });
     }
+  },
+
+  /**
+   * 无绑定长辈拦截：为长辈下单必须先绑定，统一收敛到「我的长辈」列表页。
+   * 同一页面实例只提示一次，避免返回后反复弹窗。
+   */
+  guideBindElder() {
+    if (this._bindGuideShown || this.data.selfOrder || this.data.isReschedule) return;
+    this._bindGuideShown = true;
+    wx.showModal({
+      title: '提示',
+      content: '您还未绑定长辈，请先前往绑定',
+      showCancel: false,
+      confirmText: '去绑定',
+      success: () => {
+        wx.navigateTo({ url: '/pages/elder-list/index' });
+      },
+    });
   },
 
   async loadForReschedule(orderId) {
@@ -318,12 +337,6 @@ Page({
 
   onNoteInput(e) {
     this.setData({ note: e.detail.value });
-  },
-
-  goBind() {
-    // 返回时 onShow 会重新拉取绑定列表
-    this.setData({ eldersLoaded: false });
-    wx.navigateTo({ url: '/pages/bind/index' });
   },
 
   /** 校验预约时间：必须晚于当前时间且在 30 天内（G-32）。 */

@@ -1,0 +1,74 @@
+/* 底部固定「添加老人」条，列表留出安全间距 */
+.elder-list {
+  padding-bottom: 180rpx;
+}
+
+.elder-card {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+
+.elder-card__info {
+  flex: 1;
+  min-width: 0;
+}
+
+.elder-card__name {
+  font-size: 32rpx;
+  font-weight: 600;
+  color: #1f2733;
+}
+
+.elder-card__phone {
+  margin-top: 6rpx;
+  font-size: 26rpx;
+  color: #7b8494;
+}
+
+.elder-card__status {
+  font-size: 24rpx;
+  color: #1a9d55;
+  background: #e6f7ee;
+  border-radius: 999rpx;
+  padding: 4rpx 16rpx;
+}
+
+.elder-card__unbind {
+  width: auto;
+  flex: none;
+  margin: 0;
+  padding: 0 24rpx;
+  height: 64rpx;
+  line-height: 64rpx;
+  font-size: 26rpx;
+  border-radius: 12rpx;
+}
+
+.empty-state {
+  padding: 160rpx 32rpx;
+  text-align: center;
+}
+
+.empty-state__title {
+  font-size: 32rpx;
+  color: #1f2733;
+  font-weight: 600;
+}
+
+.empty-state__desc {
+  margin-top: 12rpx;
+  font-size: 26rpx;
+  color: #7b8494;
+  line-height: 1.6;
+}
+
+.bottom-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 20rpx 32rpx calc(20rpx + env(safe-area-inset-bottom));
+  background: #ffffff;
+  box-shadow: 0 -4rpx 16rpx rgba(20, 40, 80, 0.08);
+}

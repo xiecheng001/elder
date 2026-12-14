@@ -1,4 +1,5 @@
 import type { CompletionType, OrderStatus } from '../contracts';
+import type { ActorRole } from './actor';
 import type { OrderMutation, OrderRecord, PendingAcceptOrder, TransitionActor } from './order';
 
 /**
@@ -11,6 +12,8 @@ export interface BindingRecord {
   elderId: string;
   childId: string;
   voiceAuthorized: boolean;
+  /** 长辈姓名（绑定时由子女填写，可为空） */
+  elderName: string | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -19,7 +22,14 @@ export interface BindingStore {
   find(elderId: string, childId: string): Promise<BindingRecord | null>;
   listByChild(childId: string): Promise<BindingRecord[]>;
   listByElder(elderId: string): Promise<BindingRecord[]>;
-  upsert(elderId: string, childId: string, voiceAuthorized: boolean): Promise<BindingRecord>;
+  upsert(
+    elderId: string,
+    childId: string,
+    voiceAuthorized: boolean,
+    elderName?: string | null,
+  ): Promise<BindingRecord>;
+  /** 解绑：返回是否真的删除了记录 */
+  remove(elderId: string, childId: string): Promise<boolean>;
   elderHasAnyBinding(elderId: string): Promise<boolean>;
   setVoiceAuthorization(
     elderId: string,
@@ -331,4 +341,61 @@ export interface ClassificationSink {
 
 export interface CompletionTypeResolver {
   (category: OrderRecord['category']): CompletionType;
+}
+
+/**
+ * 用户账号：手机号 / 密码 / 微信 unionid 多端统一。
+ * @rule B-15 身份以 users 表为准，JWT 仅承载 userId + role
+ */
+export interface UserRecord {
+  id: string;
+  phone: string | null;
+  passwordHash: string | null;
+  wxUnionid: string | null;
+  wxOpenid: string | null;
+  /** null 表示已注册但未选择身份（微信一键登录新用户） */
+  role: ActorRole | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type UserUpdate = Partial<
+  Pick<UserRecord, 'phone' | 'passwordHash' | 'wxUnionid' | 'wxOpenid' | 'role'>
+>;
+
+export interface UserStore {
+  findById(id: string): Promise<UserRecord | null>;
+  findByPhone(phone: string): Promise<UserRecord | null>;
+  findByUnionid(unionid: string): Promise<UserRecord | null>;
+  findByOpenid(openid: string): Promise<UserRecord | null>;
+  insert(user: UserRecord): Promise<UserRecord>;
+  update(id: string, patch: UserUpdate): Promise<UserRecord>;
+}
+
+/** 鉴权缓存端口：验证码、发送频率限制、绑定临时态。 */
+export interface AuthCachePort {
+  get(key: string): Promise<string | null>;
+  set(
+    key: string,
+    value: string,
+    options?: { nx?: boolean; ttlSeconds?: number },
+  ): Promise<boolean>;
+  del(key: string): Promise<number>;
+  /** 原子自增，键首次创建时写入 TTL；频率限制依赖该语义。 */
+  incr(key: string, ttlSeconds?: number): Promise<number>;
+}
+
+export type WechatPlatform = 'MINIPROGRAM' | 'APP' | 'H5';
+
+export interface WechatSession {
+  openid: string;
+  /** H5/部分 App 场景微信不返回 unionid，此时以 openid 作为账号维度兜底 */
+  unionid: string | null;
+}
+
+/** 微信服务端能力适配器（真实 code2Session / 手机号解密）。 */
+export interface WechatAuthPort {
+  code2Session(code: string, platform: WechatPlatform): Promise<WechatSession>;
+  /** 小程序 getPhoneNumber 下发的 code 换取手机号；不可用时返回 null。 */
+  getPhoneNumber(code: string): Promise<string | null>;
 }

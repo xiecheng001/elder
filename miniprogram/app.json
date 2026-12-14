@@ -1,7 +1,9 @@
 {
   "pages": [
+    "pages/login/index",
     "pages/role/index",
     "pages/profile/index",
+    "pages/elder-list/index",
     "pages/ble-provisioning/index",
     "pages/bind/index",
     "pages/voice-auth/index",

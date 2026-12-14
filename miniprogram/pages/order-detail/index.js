@@ -3,14 +3,14 @@
  * 关键点：
  * 1) 状态时间线 + 异常/争议单独标识（M-17）；
  * 2) 预约单展示预约时间、提醒状态、取消截止倒计时、改约/取消入口（M-19）；
- * 3) 语音入口只在老人已单独授权时出现，未授权整块隐藏（M-12/M-03/G-18）；
+ * 3) 语音入口在老人授权开启时展示，关闭后整块隐藏（M-12/M-03/G-18）；
  * 4) 分类型完成留证展示 + 子女确认/提异议（M-15）；
  * 5) 位置只做离散展示，不画连续轨迹（M-08）。
  *
  * @rule M-17 状态时间线
  * @rule M-19 预约单信息与操作入口
  * @rule M-12 未授权隐藏语音入口
- * @rule M-03 语音授权默认关闭
+ * @rule M-03 语音授权默认开启，可关闭
  * @rule G-18 未授权不返回语音/ASR
  * @rule M-15 分类型留证与确认/异议
  * @rule M-08 离散位置展示
@@ -23,7 +23,6 @@ import {
   confirmOrder,
   disputeOrder,
   getVoice,
-  getEvidenceUrls,
 } from '../../services/order.js';
 import {
   cancelDeadline,
@@ -37,14 +36,6 @@ import {
   statusTone,
 } from '../../utils/format.js';
 import { requestOrderUpdates } from '../../utils/notify.js';
-
-const EVIDENCE_LABELS = {
-  MEDICAL_ORDER: '医嘱摘要',
-  REPORT_PHOTO: '报告照片',
-  BODY_CONDITION: '身体状况',
-  ITEM_PHOTO: '物品照片',
-  FINISH_PHOTO: '完成照片',
-};
 
 const LOCATION_STAGE = {
   DEPARTED: '服务人员已出发',
@@ -216,42 +207,38 @@ Page({
     this._timer = setInterval(tick, 1000);
   },
 
-  async loadEvidence(order) {
+  /**
+   * 履约证据：后端已在订单详情里把 object key 换成短期签名 URL
+   * （completionEvidenceUrls），前端直接消费，不再单独请求证据接口。
+   */
+  loadEvidence(order) {
     const keys = order.completionEvidence || [];
-    if (!keys.length) {
+    const urls = order.completionEvidenceUrls || [];
+    if (!keys.length && !urls.length) {
       this.setData({ evidenceList: [] });
       return;
     }
-    let remote = [];
-    try {
-      remote = (await getEvidenceUrls(order.id)) || [];
-    } catch (err) {
-      remote = [];
-    }
-    const remoteMap = {};
-    remote.forEach((item) => {
-      if (item && item.objectKey) remoteMap[item.objectKey] = item;
+
+    const urlMap = {};
+    urls.forEach((item) => {
+      if (item && item.objectKey) {
+        urlMap[item.objectKey] = item.url || '';
+      }
     });
 
-    // 分类型留证：后端未返回 evidenceType 时按完成类型顺序兜底展示（G-28/M-15）。
+    // 分类型留证：按完成类型顺序兜底展示（G-28/M-15）。
     const fallbackLabels =
       order.completionType === 'MEDICAL'
         ? ['医嘱摘要', '报告照片', '身体状况']
         : ['物品照片', '完成照片'];
+    const sourceKeys = keys.length ? keys : urls.map((item) => item.objectKey);
 
-    const evidenceList = keys.map((key, index) => {
-      const detail = remoteMap[key] || {};
-      const label =
-        EVIDENCE_LABELS[detail.evidenceType] ||
-        EVIDENCE_LABELS[detail.type] ||
-        fallbackLabels[index] ||
-        '留证 ' + (index + 1);
-      return {
-        key,
-        label,
-        url: detail.url || '',
-      };
-    });
+    const evidenceList = sourceKeys.map((key, index) => ({
+      key,
+      label: fallbackLabels[index] || '留证 ' + (index + 1),
+      url: urlMap[key] || '',
+      failed: false,
+    }));
     this.setData({ evidenceList });
   },
 
@@ -272,7 +259,7 @@ Page({
   },
 
   async onPlayVoice() {
-    // 为什么拦截：语音授权默认关闭，未授权时连请求都不发起（M-12/G-18）。
+    // 为什么拦截：老人关闭语音授权时连请求都不发起（M-12/G-18）。
     if (!this.data.showVoiceEntry || this.data.voiceLoading) return;
     this.setData({ voiceLoading: true });
     try {
@@ -398,13 +385,20 @@ Page({
 
   onPreviewEvidence(e) {
     const url = e.currentTarget.dataset.url;
-    if (url) {
-      const urls = this.data.evidenceList.map((item) => item.url).filter(Boolean);
-      wx.previewImage({ current: url, urls: urls.length ? urls : [url] });
-    }
+    if (!url) return;
+    // 只预览已成功加载的图片，避免失败项把预览打断
+    const urls = this.data.evidenceList
+      .filter((item) => item.url && !item.failed)
+      .map((item) => item.url);
+    wx.previewImage({ current: url, urls: urls.length ? urls : [url] });
   },
 
-  onSwitchRole() {
-    wx.reLaunch({ url: '/pages/role/index' });
+  /** 图片加载失败兜底：改渲染占位块，避免控制台反复报错。 */
+  onImageError(e) {
+    const index = Number(e.currentTarget.dataset.index);
+    const list = this.data.evidenceList.slice();
+    if (!list[index] || list[index].failed) return;
+    list[index] = Object.assign({}, list[index], { failed: true });
+    this.setData({ evidenceList: list });
   },
 });

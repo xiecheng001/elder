@@ -18,18 +18,77 @@ const orderStatusSchema = z.enum(ORDER_STATUS as unknown as [string, ...string[]
 
 export const actorRoleSchema = z.enum(['CHILD', 'ELDER', 'PROVIDER', 'OPS']);
 
-export const wxLoginSchema = z
+/** 手机号统一格式校验（中国大陆 11 位）。 */
+const phoneSchema = z.string().regex(/^1[3-9]\d{9}$/, '手机号格式不正确');
+const otpSchema = z.string().regex(/^\d{6}$/, '验证码为 6 位数字');
+
+export const smsSendSchema = z
   .object({
-    code: z.string().min(1).max(128),
-    role: actorRoleSchema.optional(),
-    userId: z.string().min(1).max(64).optional(),
+    phone: phoneSchema,
   })
   .strict();
 
+export const phoneOtpLoginSchema = z
+  .object({
+    phone: phoneSchema,
+    otp: otpSchema,
+    role: actorRoleSchema.default('CHILD'),
+    // 注册场景可同时设置密码；已存在账号不会被覆盖
+    password: z.string().min(6).max(64).optional(),
+  })
+  .strict();
+
+export const passwordLoginSchema = z
+  .object({
+    phone: phoneSchema,
+    password: z.string().min(6).max(64),
+  })
+  .strict();
+
+export const wechatLoginSchema = z
+  .object({
+    code: z.string().min(1).max(128),
+    // 小程序端不传 role：由身份选择页通过 /auth/set-role 写入
+    role: actorRoleSchema.optional(),
+    platform: z.enum(['MINIPROGRAM', 'APP', 'H5']).default('MINIPROGRAM'),
+    // 微信手机号快速验证 code（getPhoneNumber 回调）
+    phoneCode: z.string().min(1).max(256).optional(),
+    // 拒绝授权后的降级路径：手机号 + 短信验证码
+    phone: phoneSchema.optional(),
+    otp: otpSchema.optional(),
+  })
+  .strict()
+  .refine((value) => Boolean(value.phone) === Boolean(value.otp), {
+    message: '手机号与验证码必须同时提供',
+  });
+
+/** 选择身份：只允许业务角色，OPS 不开放自助设置。 */
+export const setRoleSchema = z
+  .object({
+    role: z.enum(['CHILD', 'ELDER', 'PROVIDER']),
+  })
+  .strict();
+
+/** 微信绑定手机号：手机号+验证码，或小程序 getPhoneNumber 下发的 code。 */
+export const bindPhoneSchema = z
+  .object({
+    bindingToken: z.string().min(1).max(2048),
+    phone: phoneSchema.optional(),
+    otp: otpSchema.optional(),
+    code: z.string().min(1).max(128).optional(),
+  })
+  .strict()
+  .refine((value) => Boolean(value.code) || Boolean(value.phone && value.otp), {
+    message: '需提供手机号 + 验证码，或微信手机号授权 code',
+  });
+
 export const bindElderSchema = z
   .object({
-    voiceAuthorized: z.boolean().default(false),
+    // 语音默认开启：老人求助语音默认上传并允许子女查看
+    voiceAuthorized: z.boolean().default(true),
     childId: z.string().min(1).max(64).optional(),
+    // 长辈姓名：仅用于「我的长辈」列表展示
+    elderName: z.string().trim().min(1).max(32).optional(),
   })
   .strict();
 

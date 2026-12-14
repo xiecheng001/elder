@@ -1,9 +1,9 @@
 /**
- * 独立语音授权页（默认关闭）。
- * 是否允许子女查看老人求助语音，必须由老人单独决定；未授权时订单详情不展示语音入口。
+ * 独立语音授权页（默认开启）。
+ * 老人求助语音默认上传并允许子女查看；老人可在此关闭，关闭后子女端不再展示语音入口。
  *
  * @rule M-12 语音授权独立页面
- * @rule M-03 默认关闭，老人单独授权
+ * @rule M-03 默认开启，老人可单独关闭
  * @rule G-18 未授权时不返回音频与 ASR 文本
  */
 import { ensureRole, ROLE } from '../../utils/auth.js';
@@ -13,7 +13,7 @@ Page({
   data: {
     elderId: '',
     from: '',
-    allow: false,
+    allow: true,
     submitting: false,
     loading: false,
   },
@@ -24,7 +24,7 @@ Page({
       elderId: options.elderId || '',
       from: options.from || '',
     });
-    // 默认关闭；仅当服务端明确返回已授权时才展示为开启。
+    // 默认开启；服务端返回后以其为准
     this.loadAuthorization();
   },
 
@@ -35,8 +35,8 @@ Page({
       const res = await getVoiceAuthorization(this.data.elderId);
       this.setData({ allow: !!(res && res.elderAuthorizedVoice) });
     } catch (err) {
-      // 查询失败保持默认关闭，避免误开。
-      this.setData({ allow: false });
+      // 查询失败保持默认开启，与业务默认值一致
+      this.setData({ allow: true });
     } finally {
       this.setData({ loading: false });
     }

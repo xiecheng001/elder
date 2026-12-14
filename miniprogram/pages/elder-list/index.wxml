@@ -1,0 +1,29 @@
+<view class="container elder-list">
+  <view wx:if="{{loading}}" class="card muted">加载中…</view>
+
+  <view wx:elif="{{!list.length}}" class="empty-state">
+    <view class="empty-state__title">暂无绑定长辈</view>
+    <view class="empty-state__desc">绑定后可代父母下单，并查看服务进度与完成留证。</view>
+  </view>
+
+  <view wx:for="{{list}}" wx:key="elderId" class="card elder-card">
+    <view class="elder-card__info">
+      <view class="elder-card__name">{{item.displayName}}</view>
+      <view class="elder-card__phone">{{item.phoneText}}</view>
+    </view>
+    <view class="elder-card__status">已绑定</view>
+    <button
+      class="btn btn--danger elder-card__unbind"
+      data-id="{{item.elderId}}"
+      data-name="{{item.displayName}}"
+      disabled="{{unbindingId === item.elderId}}"
+      bindtap="onUnbind"
+    >
+      {{unbindingId === item.elderId ? '解绑中…' : '解除绑定'}}
+    </button>
+  </view>
+
+  <view class="bottom-bar">
+    <button class="btn btn--primary" bindtap="onAdd">+ 添加老人</button>
+  </view>
+</view>

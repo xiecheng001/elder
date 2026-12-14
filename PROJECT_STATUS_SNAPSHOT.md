@@ -60,7 +60,7 @@
 | 能力/接口 | 实现位置 | 状态 |
 |---|---|---|
 | `GET /health` | `server/src/api/routes/health.ts` | 已完成，真实 |
-| `POST /api/v1/auth/wx-login` | `auth.ts` + `infra/wx-login` | 路由与 JWT 真实；微信 code2Session 为 Mock |
+| `POST /api/v1/auth/sms/send`、`/login/phone-otp`、`/login/password`、`/login/wechat`、`/bind-phone` | `auth.ts` + `AuthService` + `PgUserRepository` | 真实鉴权：Redis 验证码限流、bcrypt 密码、JWT 签发；微信 code2Session 已接入（未配 `WX_APPID/WX_SECRET` 时非生产走 Mock 派生） |
 | `POST /elders/:id/bind`、`POST /elders/:id/voice-authorization` | `elders.ts` + `BindingService` | 已完成，落 Postgres |
 | 订单创建/列表/详情/取消/接单/出发/到达/开始/完成/确认/争议/裁决 | `orders.ts` + `OrderService` | 已完成，落 Postgres，状态机校验 |
 | 人工派单、ASR 低置信度复核、超时单查询 | `orders.ts` + `PgOpsRepository` | 已完成，OPS 角色限制 |
@@ -156,7 +156,7 @@
 | [server/src/infra/oss/index.ts](server/src/infra/oss/index.ts#L94-L183) | MockOssAdapter | 接入真实 OSS/S3 签名与 HeadObject |
 | [server/src/infra/asr/index.ts](server/src/infra/asr/index.ts#L31-L42) | Mock ASR | 接入真实 ASR、回调验签，并挂载回调路由 |
 | [server/src/infra/classifier/index.ts](server/src/infra/classifier/index.ts#L20-L45) | 关键词规则分类 | 接入真实意图分类模型 |
-| [server/src/infra/wx-login/index.ts](server/src/infra/wx-login/index.ts#L8-L12) | Mock 登录 | 接入微信 code2Session |
+| [server/src/infra/wechat/index.ts](server/src/infra/wechat/index.ts) | 微信 code2Session 已实现；未配置凭据时非生产派生 Mock 身份 | 生产配置 `WX_APPID/WX_SECRET` |
 | [server/src/infra/virtual-number/index.ts](server/src/infra/virtual-number/index.ts#L43) | Mock 虚拟号 | 接入运营商 AXB |
 | [server/src/infra/mqtt/transport.ts](server/src/infra/mqtt/transport.ts#L82-L89) | 内存 MQTT | 接入真实 mqtt.js、QoS1、断线重连、遗嘱消息 |
 | [server/src/api/routes/mockDevice.ts](server/src/api/routes/mockDevice.ts#L14-L18) | Mock 设备绑定 | 接入真实设备激活流程 |

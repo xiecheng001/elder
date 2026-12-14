@@ -1,0 +1,53 @@
+<view class="login">
+  <view class="login__logo">尊</view>
+  <view class="login__title">尊老爱己</view>
+  <view class="login__desc">老人一键呼叫 · 本地服务人员上门履约</view>
+
+  <!-- 主路径：微信手机号一键授权 -->
+  <button
+    wx:if="{{!smsMode}}"
+    class="login__btn"
+    open-type="getPhoneNumber"
+    bindgetphonenumber="onGetPhoneNumber"
+    loading="{{loading}}"
+  >
+    微信一键登录
+  </button>
+
+  <!-- 降级路径：拒绝授权后使用手机号 + 验证码 -->
+  <view wx:else class="login__sms">
+    <view class="login__sms-title">手机号登录</view>
+    <input
+      class="login__input"
+      type="number"
+      maxlength="11"
+      value="{{phone}}"
+      placeholder="请输入手机号"
+      bindinput="onPhoneInput"
+    />
+    <view class="login__code-row">
+      <input
+        class="login__input login__code-input"
+        type="number"
+        maxlength="6"
+        value="{{otp}}"
+        placeholder="请输入验证码"
+        bindinput="onOtpInput"
+      />
+      <button
+        class="login__code-btn"
+        disabled="{{countdown > 0}}"
+        bindtap="onSendCode"
+      >
+        {{countdown > 0 ? countdown + 's' : '获取验证码'}}
+      </button>
+    </view>
+    <button class="login__btn" disabled="{{loading}}" bindtap="onSmsLogin">
+      {{loading ? '登录中…' : '完成登录'}}
+    </button>
+  </view>
+
+  <view class="login__hint">
+    登录即表示同意用户协议与隐私政策；手机号仅用于账号登录与订单服务联系。
+  </view>
+</view>

@@ -35,10 +35,10 @@ function callEvent(eventId: string): Record<string, unknown> {
   };
 }
 
-/** 子女未授权语音：响应中不得出现 audioRef/asrText（G-18）。 */
-function expectChildVoiceHidden(body: Record<string, unknown>): void {
-  expect(body).not.toHaveProperty('audioRef');
-  expect(body).not.toHaveProperty('asrText');
+/** 设备求助自动成单默认开启语音授权：子女应能拿到 audioRef/asrText（G-18）。 */
+function expectChildVoiceVisible(body: Record<string, unknown>): void {
+  expect(body).toHaveProperty('audioRef');
+  expect(body.elderAuthorizedVoice).toBe(true);
 }
 
 /** 服务方端任何响应都不得出现 audioRef/asrText（G-19）。 */
@@ -82,14 +82,14 @@ describe('全链路 e2e：设备事件到订单完成', () => {
     expect(dupEventRes.body.status).toBe('DUPLICATE');
     expect(platform.orderStore.all()).toHaveLength(1);
 
-    // 4) 子女查看订单：PENDING_PAY，且未授权语音字段被过滤
+    // 4) 子女查看订单：PENDING_PAY，默认授权下语音字段可见
     const childView = await request(app)
       .get(`/api/v1/orders/${orderId}`)
       .set(headers('CHILD', CHILD_ID));
     expect(childView.status).toBe(200);
     expect(childView.body.status).toBe('PENDING_PAY');
     expect(childView.body.paidBy).toBe('CHILD');
-    expectChildVoiceHidden(childView.body);
+    expectChildVoiceVisible(childView.body);
 
     // 5) 子女支付预下单
     const prepayRes = await request(app)
@@ -101,7 +101,8 @@ describe('全链路 e2e：设备事件到订单完成', () => {
     expect(outTradeNo.length).toBeGreaterThan(0);
     expect(prepayRes.body.platform).toBe('MINIPROGRAM');
     expect(prepayRes.body.prepay.paySign).toMatch(/^[0-9a-f]+$/);
-    expectChildVoiceHidden(prepayRes.body);
+    // 支付预下单响应只含调起参数，不应携带语音字段
+    expect(prepayRes.body).not.toHaveProperty('audioRef');
 
     // 6) Mock 支付成功回调 -> PENDING_ACCEPT
     const payRes = await request(app)
@@ -121,7 +122,7 @@ describe('全链路 e2e：设备事件到订单完成', () => {
       .get(`/api/v1/orders/${orderId}`)
       .set(headers('CHILD', CHILD_ID));
     expect(afterPay.body.status).toBe('PENDING_ACCEPT');
-    expectChildVoiceHidden(afterPay.body);
+    expectChildVoiceVisible(afterPay.body);
 
     // 8) 服务方接单；重复接单 409
     const acceptRes = await request(app)
@@ -197,11 +198,41 @@ describe('全链路 e2e：设备事件到订单完成', () => {
       .set(headers('CHILD', CHILD_ID));
     expect(confirmRes.status).toBe(200);
     expect(confirmRes.body.status).toBe('COMPLETED');
-    expectChildVoiceHidden(confirmRes.body);
+    expectChildVoiceVisible(confirmRes.body);
 
     // 完成后虚拟号释放（G-24）
     const virtual = await platform.payments.findVirtualNumber(orderId);
     expect(virtual?.status).toBe('RELEASED');
+  });
+
+  it('老人关闭语音授权后，子女端不再返回 audioRef/asrText', async () => {
+    const platform = createInMemoryPlatform();
+    const app = createApp(platform.appDeps);
+    await platform.bindings.upsert(ELDER_ID, CHILD_ID, true);
+    await request(app)
+      .post('/api/v1/mock/device-binding')
+      .send({ deviceId: DEVICE_ID, elderId: ELDER_ID });
+
+    const eventRes = await request(app).post('/api/mock/device-event').send(callEvent('evt_voice_off'));
+    const orderId = String(eventRes.body.autoOrder.orderId);
+
+    // 老人（或运营）主动关闭语音授权，同步刷新订单授权位
+    await platform.bindings.setVoiceAuthorization(ELDER_ID, CHILD_ID, false);
+    await platform.orderStore.setElderVoiceAuthorization(ELDER_ID, false);
+
+    const childView = await request(app)
+      .get(`/api/v1/orders/${orderId}`)
+      .set(headers('CHILD', CHILD_ID));
+    expect(childView.status).toBe(200);
+    expect(childView.body.elderAuthorizedVoice).toBe(false);
+    expect(childView.body).not.toHaveProperty('audioRef');
+    expect(childView.body).not.toHaveProperty('asrText');
+
+    // 关闭后子女也无法通过语音接口取到签名 URL
+    const audioRes = await request(app)
+      .get(`/api/v1/orders/${orderId}/audio`)
+      .set(headers('CHILD', CHILD_ID));
+    expect(audioRes.status).toBe(403);
   });
 });
 

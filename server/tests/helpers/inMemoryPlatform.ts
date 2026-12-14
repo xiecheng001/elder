@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createApp, type AppDependencies } from '../../src/api/app';
 import type {
   OrderMutation,
@@ -18,8 +19,15 @@ import type {
   ProviderSummary,
   ReviewRecord,
   ReviewStore,
+  UserRecord,
+  UserStore,
+  UserUpdate,
   VirtualNumberSummary,
+  WechatAuthPort,
+  WechatPlatform,
+  WechatSession,
 } from '../../src/domain/ports';
+import { AuthService } from '../../src/domain/services/authService';
 import { AutoOrderService } from '../../src/domain/services/autoOrderService';
 import { BindingService } from '../../src/domain/services/bindingService';
 import { NotificationService } from '../../src/domain/services/notificationService';
@@ -34,7 +42,6 @@ import { MockPaymentAdapter } from '../../src/infra/payment';
 import { MemoryKvStore } from '../../src/infra/redis';
 import { acquireLock } from '../../src/infra/redis/lock';
 import { MockVirtualNumberAdapter } from '../../src/infra/virtual-number';
-import { MockWxLoginAdapter } from '../../src/infra/wx-login';
 import { TEST_JWT_EXPIRES_IN, TEST_JWT_SECRET } from './auth';
 
 function cloneOrder(order: OrderRecord): OrderRecord {
@@ -276,11 +283,29 @@ export class InMemoryBindingStore implements BindingStore {
     return [...this.data.values()].filter((binding) => binding.elderId === elderId);
   }
 
-  async upsert(elderId: string, childId: string, voiceAuthorized: boolean): Promise<BindingRecord> {
+  async upsert(
+    elderId: string,
+    childId: string,
+    voiceAuthorized: boolean,
+    elderName: string | null = null,
+  ): Promise<BindingRecord> {
     const now = Date.now();
-    const record: BindingRecord = { elderId, childId, voiceAuthorized, createdAt: now, updatedAt: now };
+    const existing = this.data.get(this.key(elderId, childId));
+    const record: BindingRecord = {
+      elderId,
+      childId,
+      voiceAuthorized,
+      // 与 SQL 的 COALESCE 一致：未传姓名时保留原值
+      elderName: elderName ?? existing?.elderName ?? null,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    };
     this.data.set(this.key(elderId, childId), record);
     return record;
+  }
+
+  async remove(elderId: string, childId: string): Promise<boolean> {
+    return this.data.delete(this.key(elderId, childId));
   }
 
   async elderHasAnyBinding(elderId: string): Promise<boolean> {
@@ -512,6 +537,67 @@ export class InMemoryReviewStore implements ReviewStore {
   }
 }
 
+/**
+ * 测试用微信适配器：code 派生稳定 openid/unionid；
+ * phoneCode 形如 `phone:13800000000` 时直接返回该手机号，便于覆盖一键授权登录。
+ */
+export class StubWechatAuth implements WechatAuthPort {
+  async code2Session(code: string, _platform: WechatPlatform): Promise<WechatSession> {
+    const hash = createHash('sha1').update(code).digest('hex').slice(0, 24);
+    return { openid: `stubopenid_${hash}`, unionid: `stubunionid_${hash}` };
+  }
+
+  async getPhoneNumber(code: string): Promise<string | null> {
+    return code.startsWith('phone:') ? code.slice('phone:'.length) : null;
+  }
+}
+
+/** 内存用户仓储：模拟 users 表唯一约束（手机号 / unionid）。 */
+export class InMemoryUserStore implements UserStore {
+  private readonly data = new Map<string, UserRecord>();
+
+  async findById(id: string): Promise<UserRecord | null> {
+    return this.data.get(id) ?? null;
+  }
+
+  async findByPhone(phone: string): Promise<UserRecord | null> {
+    return [...this.data.values()].find((user) => user.phone === phone) ?? null;
+  }
+
+  async findByUnionid(unionid: string): Promise<UserRecord | null> {
+    return [...this.data.values()].find((user) => user.wxUnionid === unionid) ?? null;
+  }
+
+  async findByOpenid(openid: string): Promise<UserRecord | null> {
+    return [...this.data.values()].find((user) => user.wxOpenid === openid) ?? null;
+  }
+
+  async insert(user: UserRecord): Promise<UserRecord> {
+    if (user.phone && (await this.findByPhone(user.phone))) {
+      throw new Error('duplicate phone');
+    }
+    if (user.wxUnionid && (await this.findByUnionid(user.wxUnionid))) {
+      throw new Error('duplicate wx_unionid');
+    }
+    this.data.set(user.id, { ...user });
+    return { ...user };
+  }
+
+  async update(id: string, patch: UserUpdate): Promise<UserRecord> {
+    const current = this.data.get(id);
+    if (!current) {
+      throw new Error(`user not found: ${id}`);
+    }
+    const next: UserRecord = { ...current, ...patch, updatedAt: Date.now() };
+    this.data.set(id, next);
+    return { ...next };
+  }
+
+  all(): UserRecord[] {
+    return [...this.data.values()].map((user) => ({ ...user }));
+  }
+}
+
 export interface InMemoryPlatform {
   appDeps: AppDependencies;
   orderService: OrderService;
@@ -524,6 +610,9 @@ export interface InMemoryPlatform {
   providers: InMemoryProviderDirectory;
   oss: MockOssAdapter;
   consumer: DeviceEventConsumer;
+  users: InMemoryUserStore;
+  auth: AuthService;
+  kv: MemoryKvStore;
 }
 
 /** 组装完全基于内存的 App 依赖，供 e2e 与 autoOrder 单测复用（不依赖 Docker）。 */
@@ -542,7 +631,19 @@ export function createInMemoryPlatform(
   const oss = new MockOssAdapter();
   const virtualNumbers = new MockVirtualNumberAdapter();
   const payment = new MockPaymentAdapter();
-  const wxLogin = new MockWxLoginAdapter(TEST_JWT_SECRET, TEST_JWT_EXPIRES_IN);
+  const users = new InMemoryUserStore();
+  const wechat = new StubWechatAuth();
+  const auth = new AuthService({
+    users,
+    cache: kv,
+    wechat,
+    logger,
+    jwtSecret: TEST_JWT_SECRET,
+    jwtExpiresIn: TEST_JWT_EXPIRES_IN,
+    logSmsCode: true,
+    // 测试固定验证码，避免依赖日志捞取
+    codeGenerator: () => '123456',
+  });
 
   const notifications = new NotificationService({ store: kv, ops, logger });
   const orderService = new OrderService({
@@ -596,7 +697,7 @@ export function createInMemoryPlatform(
   const appDeps: AppDependencies = {
     orders: orderService,
     bindings: bindingService,
-    wxLogin,
+    auth,
     jwtSecret: TEST_JWT_SECRET,
     payment,
     deviceConsumer: consumer,
@@ -619,6 +720,9 @@ export function createInMemoryPlatform(
     providers,
     oss,
     consumer,
+    users,
+    auth,
+    kv,
   };
 }
 

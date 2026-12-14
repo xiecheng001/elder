@@ -12,6 +12,7 @@ import {
   switchRole,
   logout,
   goHome,
+  LOGIN_PAGE,
   ROLE,
   ROLE_LABEL,
 } from '../../utils/auth.js';
@@ -90,8 +91,9 @@ Page({
     }
   },
 
-  onOpenBind() {
-    wx.navigateTo({ url: '/pages/bind/index' });
+  /** 我的长辈（绑定管理）：统一收敛到长辈列表页 */
+  onOpenElderList() {
+    wx.navigateTo({ url: '/pages/elder-list/index' });
   },
 
   onOpenProvisioning() {
@@ -105,11 +107,11 @@ Page({
   onLogout() {
     wx.showModal({
       title: '退出登录',
-      content: '退出后需要重新选择身份，确定退出吗？',
+      content: '退出后需要重新微信授权登录，确定退出吗？',
       success: (res) => {
         if (!res.confirm) return;
         logout();
-        wx.reLaunch({ url: '/pages/role/index' });
+        wx.reLaunch({ url: LOGIN_PAGE });
       },
     });
   },

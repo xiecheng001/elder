@@ -103,21 +103,6 @@
   flex: 1;
 }
 
-.elder-row__bind {
-  margin-left: 16rpx;
-  padding: 0 24rpx;
-  height: 84rpx;
-  line-height: 84rpx;
-  font-size: 28rpx;
-  color: #1d4ed8;
-  background: #eef2ff;
-  border-radius: 12rpx;
-}
-
-.elder-row__bind::after {
-  border: none;
-}
-
 .empty-bind {
   padding: 8rpx 0;
 }

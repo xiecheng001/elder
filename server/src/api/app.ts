@@ -1,9 +1,9 @@
 import express, { type Express } from 'express';
 import type { Logger } from '../infra/logger';
 import type { PaymentAdapter } from '../infra/payment';
-import type { MockWxLoginAdapter } from '../infra/wx-login';
 import type { DeviceEventConsumer } from '../infra/mqtt/consumer';
 import type { BindingService } from '../domain/services/bindingService';
+import type { AuthService } from '../domain/services/authService';
 import type { OrderService } from '../domain/services/orderService';
 import type { DeviceBindingStore } from '../domain/ports';
 import type { MockOssAdapter } from '../infra/oss';
@@ -14,12 +14,22 @@ import { createMockDeviceBindingRouter, createMockDeviceEventRouter } from './ro
 import { createMockPayRouter } from './routes/mockPay';
 import { createOrdersRouter } from './routes/orders';
 import { createProvidersRouter } from './routes/providers';
+import { createUsersRouter } from './routes/users';
 import { configureAuthSecret, errorHandler, notFoundHandler } from './middleware';
+
+/**
+ * Mock OSS 占位图：64×64 纯色 PNG。
+ * 为什么用 PNG：小程序 `<image>` 不保证渲染 SVG，必须是 image/png 或 image/jpeg。
+ */
+const PLACEHOLDER_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAeklEQVR4nO3PsQkAIBDAwN9/WAtbG4ewOIRABrjM2ufrhgsa0IIGtKABLWhACxrQgga0oAEtaEALGtCCBrSgAS1oQAsa0IIGtKABLWhACxrQgga0oAEtaEALGtCCBrSgAS1oQAsa0IIGtKABLWhACxrQgga0oAEteOwC+RuypK9NzdYAAAAASUVORK5CYII=',
+  'base64',
+);
 
 export interface AppDependencies {
   orders: OrderService;
   bindings: BindingService;
-  wxLogin: MockWxLoginAdapter;
+  auth: AuthService;
   /** JWT 验签密钥，来自环境变量 JWT_SECRET（B-16，禁止硬编码） */
   jwtSecret: string;
   payment: PaymentAdapter;
@@ -43,7 +53,8 @@ export function createApp(deps: AppDependencies): Express {
   app.use(express.json({ limit: '1mb' }));
 
   app.use('/', createHealthRouter());
-  app.use('/api/v1/auth', createAuthRouter(deps.wxLogin));
+  app.use('/api/v1/auth', createAuthRouter(deps.auth));
+  app.use('/api/v1/users', createUsersRouter(deps.auth));
   app.use('/api/v1/elders', createEldersRouter(deps.bindings));
   app.use('/api/v1/orders', createOrdersRouter(deps.orders));
   app.use('/api/v1/providers', createProvidersRouter(deps.orders));
@@ -89,20 +100,12 @@ export function createApp(deps: AppDependencies): Express {
         res.status(200).json({ ok: true, objectKey: key, size: body.length });
       },
     );
-    // 图片回读：已上传对象直接返回；种子数据没有二进制时返回占位 SVG
+    // 图片回读：已上传对象直接返回；种子数据没有二进制时返回 PNG 占位图
     app.get('/api/mock/oss/object', (req, res) => {
       const key = String(req.query.key ?? '');
       const object = deps.oss!.getObject(key);
       if (!object || !object.data) {
-        const fileName = key.split('/').pop() ?? '证据图片';
-        const safeName = fileName.replace(/[<>&"]/g, '');
-        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480">
-  <rect width="640" height="480" fill="#eef2fb"/>
-  <rect x="40" y="40" width="560" height="400" rx="16" fill="#ffffff" stroke="#c9d6f5" stroke-dasharray="10 8"/>
-  <text x="320" y="220" text-anchor="middle" font-size="34" fill="#2f7df6" font-family="sans-serif">证据图片</text>
-  <text x="320" y="270" text-anchor="middle" font-size="18" fill="#7b8496" font-family="sans-serif">${safeName}</text>
-</svg>`;
-        res.type('image/svg+xml').send(svg);
+        res.type('image/png').send(PLACEHOLDER_PNG);
         return;
       }
       res.type(object.contentType ?? 'application/octet-stream').send(object.data);

@@ -1,5 +1,7 @@
+import { networkInterfaces } from 'node:os';
 import { createApp } from './api/app';
 import { BindingService } from './domain/services/bindingService';
+import { AuthService } from './domain/services/authService';
 import { NotificationService } from './domain/services/notificationService';
 import { OrderService } from './domain/services/orderService';
 import { AutoOrderService } from './domain/services/autoOrderService';
@@ -10,6 +12,7 @@ import { PgDeviceBindingRepository } from './infra/db/repos/deviceBindingRepo';
 import { PgDeviceEventRepository } from './infra/db/repos/deviceEventRepo';
 import { PgOpsRepository, PgPaymentSupport } from './infra/db/repos/opsRepo';
 import { PgOrderRepository } from './infra/db/repos/orderRepo';
+import { PgUserRepository } from './infra/db/repos/userRepo';
 import { PgReviewRepository } from './infra/db/repos/reviewRepo';
 import { MockIntentClassifier } from './infra/classifier';
 import { createLogger } from './infra/logger';
@@ -20,9 +23,29 @@ import { MockPaymentAdapter } from './infra/payment';
 import { acquireLock } from './infra/redis/lock';
 import { createRedisKv } from './infra/redis';
 import { MockVirtualNumberAdapter } from './infra/virtual-number';
-import { MockWxLoginAdapter } from './infra/wx-login';
+import { WechatAuthAdapter } from './infra/wechat';
 import type { LockPort } from './domain/ports';
 import { startWorkers, type WorkerDeps } from './workers';
+
+/** 虚拟机/容器网卡名字特征：优先挑选真实局域网网卡，避免小程序拿到不可达地址。 */
+const VIRTUAL_ADAPTER = /vmnet|vmware|virtual|vethernet|hyper-v|docker|wsl|loopback|tailscale|zerotier/i;
+
+/**
+ * 取本机非回环 IPv4，供 Mock OSS 拼绝对图片 URL。
+ * 小程序 `<image>` 无法解析相对路径，真机/开发者工具都需要局域网 IP。
+ */
+function lanAddress(): string | null {
+  const candidates: Array<{ name: string; address: string }> = [];
+  for (const [name, entries] of Object.entries(networkInterfaces())) {
+    for (const entry of entries ?? []) {
+      if (entry.family === 'IPv4' && !entry.internal) {
+        candidates.push({ name, address: entry.address });
+      }
+    }
+  }
+  const physical = candidates.find((item) => !VIRTUAL_ADAPTER.test(item.name));
+  return (physical ?? candidates[0])?.address ?? null;
+}
 
 /**
  * 服务启动入口：所有外部能力以 Mock 适配器装配，真实服务替换点见各适配器 TODO。
@@ -36,6 +59,24 @@ async function main(): Promise<void> {
   const pool = createPool(config.databaseUrl);
   const redis = createRedisKv(config.redisUrl);
 
+  const users = new PgUserRepository(pool);
+  const wechat = new WechatAuthAdapter(
+    config.wechatAppId,
+    config.wechatSecret,
+    appLogger,
+    config.nodeEnv,
+  );
+  const auth = new AuthService({
+    users,
+    cache: redis.store,
+    wechat,
+    logger: appLogger,
+    jwtSecret: config.jwtSecret,
+    jwtExpiresIn: config.jwtExpiresIn,
+    // 生产环境绝不打印验证码
+    logSmsCode: config.nodeEnv !== 'production',
+  });
+
   const orders = new PgOrderRepository(pool);
   const reviews = new PgReviewRepository(pool);
   const bindings = new PgBindingRepository(pool);
@@ -45,15 +86,19 @@ async function main(): Promise<void> {
   const deviceBindings = new PgDeviceBindingRepository(pool);
 
   // TODO: 接入真实 OSS 后传入 OSS_BUCKET/OSS_ACCESS_KEY_ID/OSS_ACCESS_KEY_SECRET
+  const publicBaseUrl =
+    config.apiPublicBaseUrl?.replace(/\/+$/, '') ??
+    `http://${lanAddress() ?? '127.0.0.1'}:${config.port}`;
   const oss = new MockOssAdapter(
     config.ossEndpoint,
     config.ossBucket ?? 'mock-bucket',
     config.ossAccessKeyId ?? 'MOCK_ACCESS_KEY_ID',
     config.ossAccessKeySecret ?? 'MOCK_ACCESS_KEY_SECRET',
+    publicBaseUrl,
   );
+  appLogger.info('Mock OSS 对外基址', { publicBaseUrl });
   const virtualNumbers = new MockVirtualNumberAdapter();
   const payment = new MockPaymentAdapter();
-  const wxLogin = new MockWxLoginAdapter(config.jwtSecret, config.jwtExpiresIn);
 
   const locks: LockPort = {
     acquire: (key, ttlSeconds) => acquireLock(redis.store, key, ttlSeconds),
@@ -130,7 +175,7 @@ async function main(): Promise<void> {
   const app = createApp({
     orders: orderService,
     bindings: bindingService,
-    wxLogin,
+    auth,
     // Rule B-16: 验签密钥只从 config（环境变量）注入，不做任何硬编码兜底
     jwtSecret: config.jwtSecret,
     payment,

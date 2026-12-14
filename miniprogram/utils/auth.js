@@ -1,14 +1,12 @@
 /**
- * 登录与角色。
- * 子女（CHILD）/ 老人（ELDER）/ 接单人（PROVIDER）通过同一登录接口换取身份，
- * 角色仅保存在运行内存与 token 中，不额外落缓存（M-10）。
+ * 登录与身份。
+ * 冷启动闭环：微信一键授权 → （必要时绑定手机号）→ （首次注册时选择身份）→ 进入角色首页。
  *
- * @rule M-04 登录态统一，401 由 request 调用 onUnauthorized 重新登录
+ * @rule M-04 登录态统一，401 由 request 调用 onUnauthorized 回到登录页
  * @rule M-05 角色由服务端下发，页面只做展示与入口跳转
- * @rule M-10 本地只缓存 token
+ * @rule M-10 本地只缓存 token 与角色标识，不缓存手机号/地址等隐私字段
  */
 import { request, configureAuth } from './request.js';
-import { mockLogin, isLoginFallbackEnabled } from './mock.js';
 
 export const ROLE = {
   CHILD: 'CHILD',
@@ -22,15 +20,20 @@ export const ROLE_LABEL = {
   PROVIDER: '接单人',
 };
 
-/** 角色对应的首页（角色切换入口使用）。 */
+/** 角色对应的首页（登录成功与角色切换统一使用）。 */
 export const ROLE_HOME = {
   CHILD: '/pages/order-list/index',
   ELDER: '/pages/elder-home/index',
   PROVIDER: '/pages/provider-orders/index',
 };
 
+export const LOGIN_PAGE = '/pages/login/index';
+export const ROLE_PAGE = '/pages/role/index';
+
 const TOKEN_KEY = 'token';
-let reloginPromise = null;
+const ROLE_KEY = 'role';
+const USER_ID_KEY = 'user_id';
+
 let authConfigured = false;
 
 function appGlobal() {
@@ -68,22 +71,27 @@ export function isRole(role) {
   return getSession().role === role;
 }
 
+/**
+ * 冷启动恢复：token + role 一并恢复到 globalData，供 app.js 判断是否直接进首页。
+ */
 export function initAuth() {
   if (authConfigured) return;
   authConfigured = true;
 
-  // 冷启动只恢复 token，角色需重新选择（避免缓存身份造成越权渲染）。
   try {
-    const token = wx.getStorageSync(TOKEN_KEY);
     const g = appGlobal();
-    if (token && g) g.token = token;
+    if (g) {
+      g.token = wx.getStorageSync(TOKEN_KEY) || '';
+      g.role = wx.getStorageSync(ROLE_KEY) || '';
+      g.userId = wx.getStorageSync(USER_ID_KEY) || '';
+    }
   } catch (err) {
-    console.warn('[auth] 读取 token 失败', err);
+    console.warn('[auth] 读取登录态失败', err);
   }
 
   configureAuth({
     getToken: () => getSession().token,
-    onUnauthorized: () => relogin(),
+    onUnauthorized: () => handleUnauthorized(),
   });
 }
 
@@ -101,67 +109,97 @@ function getWxCode() {
   });
 }
 
-function applySession(data) {
+/**
+ * 写入会话：服务端返回 { token, role, user: { id, phone, role } }。
+ * 未选身份时 role 为空，此时不写 ROLE_KEY，避免冷启动误跳首页。
+ */
+function applySession(result) {
+  const user = (result && result.user) || {};
+  const role = result.role || user.role || '';
+  const userId = user.id || result.userId || '';
   const g = appGlobal();
   if (g) {
-    g.token = data.token;
-    g.role = data.role || '';
-    g.userId = data.userId || '';
-    g.elderId = data.elderId || '';
+    g.token = result.token || '';
+    g.role = role;
+    g.userId = userId;
   }
-  // @rule M-10 只缓存 token 与必要的 orderId，不缓存地址/健康信息
-  wx.setStorageSync(TOKEN_KEY, data.token);
+  try {
+    wx.setStorageSync(TOKEN_KEY, result.token || '');
+    wx.setStorageSync(USER_ID_KEY, userId);
+    if (role) wx.setStorageSync(ROLE_KEY, role);
+    else wx.removeStorageSync(ROLE_KEY);
+  } catch (err) {
+    console.warn('[auth] 写入登录态失败', err);
+  }
+  return { token: result.token || '', role, userId, elderId: result.elderId || '' };
 }
 
 /**
- * 登录并写入会话。
- * @param {'CHILD'|'ELDER'|'PROVIDER'} role
- * @param {{ silent?: boolean }} options
+ * 微信一键登录：同时提交 wx.login 的 code 与手机号凭据。
+ * 手机号凭据二选一：{ phoneCode } 微信授权 code，或 { phone, otp } 短信验证码降级。
+ * 返回后端原始结构：{ token, role } / { token, needsRoleSelection } / { needsBinding }。
+ * @param {{ phoneCode?: string, phone?: string, otp?: string }} payload
  */
-export async function login(role, options) {
-  const targetRole = role || ROLE.CHILD;
+export async function wechatOneTapLogin(payload) {
   const code = await getWxCode();
-  let result;
+  const data = Object.assign({ code, platform: 'MINIPROGRAM' }, payload || {});
+  const result = await request({
+    url: '/api/v1/auth/login/wechat',
+    method: 'POST',
+    data,
+    silent: true,
+  });
+  if (result && result.token) {
+    applySession(result);
+  }
+  return result || {};
+}
 
+/** 微信登录返回 needsBinding 时缓存凭证（H5/App 绑定弹窗复用）。 */
+export function cachePendingBinding(bindingToken, role) {
   try {
-    result = await request({
-      url: '/api/v1/auth/wx-login',
-      method: 'POST',
-      data: { code, role: targetRole },
-      silent: true,
-    });
+    wx.setStorageSync('binding_token', bindingToken || '');
+    if (role) wx.setStorageSync('binding_role', role);
   } catch (err) {
-    // 无后端时的本地预览兜底，真实环境依赖服务端下发 token。
-    if (isLoginFallbackEnabled() && err && err.code === -1) {
-      result = mockLogin(targetRole);
-    } else {
-      throw err;
-    }
+    console.warn('[auth] 缓存绑定凭证失败', err);
   }
+}
 
+/**
+ * 选择身份：调用 set-role 写入 users.role，并用新 token 覆盖本地登录态。
+ * @param {'CHILD'|'ELDER'|'PROVIDER'} role
+ */
+export async function setRole(role) {
+  const result = await request({
+    url: '/api/v1/auth/set-role',
+    method: 'POST',
+    data: { role },
+    silent: true,
+  });
   if (!result || !result.token) {
-    throw { code: 500, message: '登录失败，请重试' };
+    throw { code: 500, message: '身份设置失败，请重试' };
   }
-  applySession(result);
-  return result;
+  return applySession(result);
 }
 
-function relogin() {
-  if (reloginPromise) return reloginPromise;
-  const role = getSession().role || ROLE.CHILD;
-  reloginPromise = login(role, { silent: true })
-    .catch((err) => {
-      console.warn('[auth] 重新登录失败', err);
-      return null;
-    })
-    .then((res) => {
-      reloginPromise = null;
-      return res;
-    });
-  return reloginPromise;
+/** 发送短信验证码（服务端 60 秒 / 每日 10 次限流）。 */
+export function sendSmsCode(phone) {
+  return request({
+    url: '/api/v1/auth/sms/send',
+    method: 'POST',
+    data: { phone },
+    silent: true,
+  });
 }
 
-export function logout() {
+/** 401 统一处理：清本地登录态并回到一键登录页。 */
+function handleUnauthorized() {
+  clearSession();
+  wx.reLaunch({ url: LOGIN_PAGE });
+  return Promise.resolve(null);
+}
+
+function clearSession() {
   const g = appGlobal();
   if (g) {
     g.token = '';
@@ -169,24 +207,38 @@ export function logout() {
     g.userId = '';
     g.elderId = '';
   }
-  wx.removeStorageSync(TOKEN_KEY);
+  try {
+    wx.removeStorageSync(TOKEN_KEY);
+    wx.removeStorageSync(ROLE_KEY);
+    wx.removeStorageSync(USER_ID_KEY);
+  } catch (err) {
+    console.warn('[auth] 清理登录态失败', err);
+  }
+}
+
+export function logout() {
+  clearSession();
 }
 
 /**
- * 页面角色守卫：角色不匹配直接回到角色选择页。
+ * 页面角色守卫：未登录去登录页，角色不匹配回身份选择页。
  * @param {string|string[]} expected
  * @returns {boolean} 是否通过
  */
 export function ensureRole(expected) {
+  const session = getSession();
+  if (!session.token) {
+    wx.reLaunch({ url: LOGIN_PAGE });
+    return false;
+  }
   const roles = Array.isArray(expected) ? expected : [expected];
-  const current = getSession().role;
-  if (current && roles.indexOf(current) !== -1) return true;
-  wx.reLaunch({ url: '/pages/role/index' });
+  if (session.role && roles.indexOf(session.role) !== -1) return true;
+  wx.reLaunch({ url: ROLE_PAGE });
   return false;
 }
 
 export function goHome(role) {
-  const target = ROLE_HOME[role || getSession().role] || '/pages/role/index';
+  const target = ROLE_HOME[role || getSession().role] || ROLE_PAGE;
   wx.reLaunch({ url: target });
 }
 
@@ -238,10 +290,10 @@ export function getOtherRoles() {
 }
 
 /**
- * 切换身份：重新登录并回到目标角色首页。
+ * 切换身份：调用 set-role 更新库内身份并回到目标角色首页。
  * @param {'CHILD'|'ELDER'|'PROVIDER'} role
  */
 export async function switchRole(role) {
-  await login(role);
+  await setRole(role);
   goHome(role);
 }

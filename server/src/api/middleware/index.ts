@@ -66,8 +66,41 @@ export function authRequired(req: Request, _res: Response, next: NextFunction): 
   }
 }
 
-export function requireRole(...roles: Actor['role'][]): RequestHandler {
-  return (req, _res, next) => {
+/**
+ * 只校验 token 真实性（允许尚未选择身份的 token）。
+ * 仅供 /auth/set-role 使用：该阶段 userId 可信，但角色尚未产生。
+ * @rule B-15 身份只能来自签名 token
+ */
+export function authTokenOnly(req: Request, _res: Response, next: NextFunction): void {
+  if (!authSecret) {
+    next(new AppError(401, 'UNAUTHORIZED', '服务鉴权未配置，拒绝访问'));
+    return;
+  }
+  const header = req.header('authorization');
+  const match = header ? /^Bearer\s+(.+)$/i.exec(header.trim()) : null;
+  if (!match) {
+    next(new AppError(401, 'UNAUTHORIZED', '缺少 Authorization: Bearer token'));
+    return;
+  }
+  try {
+    const decoded = jwt.verify(match[1], authSecret, { algorithms: ['HS256'] });
+    const payload =
+      typeof decoded === 'object' && decoded !== null ? (decoded as jwt.JwtPayload) : null;
+    if (typeof payload?.userId !== 'string' || !payload.userId) {
+      next(new AppError(401, 'TOKEN_INVALID', 'token 载荷缺少合法 userId'));
+      return;
+    }
+    req.authUserId = payload.userId;
+    if (typeof payload.role === 'string' && isActorRole(payload.role)) {
+      req.user = { userId: payload.userId, role: payload.role };
+    }
+    next();
+  } catch {
+    next(new AppError(401, 'TOKEN_INVALID', 'token 无效或已过期'));
+  }
+}
+
+export function requireRole(...roles: Actor['role'][]): RequestHandler {  return (req, _res, next) => {
     if (!req.user || !roles.includes(req.user.role)) {
       next(new AppError(403, 'ROLE_FORBIDDEN', '当前角色无权执行该操作'));
       return;

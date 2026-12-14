@@ -8,6 +8,8 @@ declare global {
   namespace Express {
     interface Request {
       user?: Actor;
+      /** 未选身份的 JWT 校验通过后只写入 userId，供 /auth/set-role 使用 */
+      authUserId?: string;
     }
   }
 }

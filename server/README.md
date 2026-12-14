@@ -15,11 +15,11 @@ server/src
 │   ├── stateMachine.ts       订单状态迁移表 + assertTransition
 │   ├── privacy.ts            地址脱敏 / 字段过滤 / 虚拟号披露
 │   ├── actor.ts              ACTOR_ROLES = CHILD|ELDER|PROVIDER|OPS
-│   └── services/             orderService / bindingService / autoOrderService / notificationService
+│   └── services/             orderService / bindingService / autoOrderService / notificationService / authService
 ├── infra/
 │   ├── db/                   pg 连接、migrations、repos/、sql/
 │   ├── mqtt/                 consumer.ts / deviceEventSchema.ts / transport.ts
-│   ├── redis/ payment/ oss/ virtual-number/ wx-login/ asr/ classifier/
+│   ├── redis/ payment/ oss/ virtual-number/ wechat/ asr/ classifier/
 └── workers/                  预约转单、提醒、自动确认、派单升级、留存清理
 ```
 
@@ -40,7 +40,7 @@ npm --prefix server run typecheck
 
 ## 2. API 访问路径与调用链
 
-鉴权：除 `/health`、`/api/v1/auth/wx-login` 与 Mock 外，均需 `Authorization: Bearer <JWT>`；
+鉴权：除 `/health`、`/api/v1/auth/*` 与 Mock 外，均需 `Authorization: Bearer <JWT>`；
 `requireRole('OPS'|'PROVIDER'|'CHILD'|'ELDER')` 在路由层拦截（`api/middleware`）。
 
 调用链统一为 **Route(handler) → Domain Service → Repository → SQL → PostgreSQL**，下表给出每一跳的实际符号。
@@ -49,7 +49,11 @@ npm --prefix server run typecheck
 
 | 方法与路径 | Handler 所在 | 调用链 |
 |---|---|---|
-| POST `/api/v1/auth/wx-login` | `routes/auth.ts` | `MockWxLoginAdapter.login`（无 DB，按 code 派生 `wx_<hash>`） |
+| POST `/api/v1/auth/sms/send` | `routes/auth.ts` | `AuthService.sendSmsCode` → Redis `sms:code/{cooldown}/{daily}`（5 分钟有效，手机号 + IP 双限流）|
+| POST `/api/v1/auth/login/phone-otp` | `routes/auth.ts` | `AuthService.loginWithPhoneOtp` → 校验并消费验证码 → `PgUserRepository.findByPhone/insert` → `jwt.sign` |
+| POST `/api/v1/auth/login/password` | `routes/auth.ts` | `AuthService.loginWithPassword` → `findByPhone` → `bcrypt.compare` → `jwt.sign` |
+| POST `/api/v1/auth/login/wechat` | `routes/auth.ts` | `AuthService.loginWithWechat` → `code2Session` + 手机号（`phoneCode` 或 `phone`+`otp`）→ 有角色发 token，未选身份发 token+`needsRoleSelection`，无手机号发 10 分钟 `bindingToken` |
+| POST `/api/v1/auth/bind-phone` | `routes/auth.ts` | `AuthService.bindPhone` → 校验 `bindingToken` + 验证码/微信手机号 code → `users.update/insert` → `jwt.sign` |
 | GET `/health` | `routes/health.ts` | 直接返回 `{status,now}` |
 | GET `/api/v1/elders` | `routes/elders.ts` | `BindingService.listBindings` → `PgBindingRepository.listByChild/listByElder` → `sql/ops.ts` `SQL_LIST_BINDINGS_*` |
 | POST `/api/v1/elders/:elderId/bind` | `routes/elders.ts` | `BindingService.bind` → `bindingStore.upsert`(`SQL_INSERT_BINDING`) + `ops.insertAudit` |
@@ -281,8 +285,10 @@ gradedAddress(order) = maskDoorNumber(order.addressFull) ?? order.addressRegion
 | `JWT_SECRET` / `JWT_EXPIRES_IN` | 是 / 否 | 至少 8 位；默认 `7d` |
 | `MQTT_URL` / `MQTT_USERNAME` / `MQTT_PASSWORD` | 是 | 设备事件接入 |
 | `OSS_ENDPOINT` / `OSS_BUCKET` / `OSS_ACCESS_KEY_ID` / `OSS_ACCESS_KEY_SECRET` | 证据功能必填 | 音频/证据只存 object key |
+| `API_PUBLIC_BASE_URL` | 否 | Mock OSS 拼绝对图片 URL 用的对外基址；留空自动取本机局域网 IPv4（真机/开发者工具必须可访问） |
 | `ASR_ENDPOINT` / `ASR_API_KEY` | 语音识别必填 | ASR 服务 |
 | `WXPAY_*` | 真实支付必填 | 微信支付 v3 |
+| `WX_APPID` / `WX_SECRET` | 真实微信登录必填 | code2Session 与手机号解密；留空时非生产环境按 code 派生 Mock 身份，生产启动后调用即失败 |
 | `MOCK_PAY_ENABLED` / `MOCK_DEVICE_ENABLED` | 否 | 本地联调开关 |
 
 ---

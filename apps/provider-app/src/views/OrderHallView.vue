@@ -126,6 +126,10 @@ function openDetail(o: Order) {
   router.push({ name: 'order-detail', params: { id: o.id } });
 }
 
+function goProfile() {
+  router.push({ name: 'profile' });
+}
+
 async function onAction(o: Order) {
   if (o.status !== 'PENDING_ACCEPT') {
     openDetail(o);
@@ -184,6 +188,7 @@ onBeforeUnmount(() => {
     <div class="hall-head">
       <h2>订单大厅</h2>
       <span v-if="located" class="hall-city">已定位</span>
+      <button class="pill" @click="goProfile">个人中心</button>
       <button class="pill" @click="load(false, false)">刷新</button>
     </div>
 

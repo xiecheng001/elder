@@ -56,6 +56,26 @@ const STATUS_TEXT: Record<string, string> = {
 };
 
 const evidenceItems = computed(() => order.value?.completionEvidenceUrls ?? []);
+/** 老人求助语音：默认开启授权，关闭后整块不渲染。 */
+const showVoice = computed(() => order.value?.elderAuthorizedVoice === true);
+const voiceUrl = ref('');
+const voiceText = ref('');
+const voiceLoading = ref(false);
+
+async function loadVoice() {
+  if (!order.value || voiceLoading.value) return;
+  voiceLoading.value = true;
+  error.value = '';
+  try {
+    const res = await api.getOrderAudio(order.value.id);
+    voiceUrl.value = res.url;
+    voiceText.value = order.value.asrText || '';
+  } catch (e) {
+    error.value = (e as Error).message;
+  } finally {
+    voiceLoading.value = false;
+  }
+}
 /** “为自己下单”：受益人与下单人一致，不展示“已告知老人”。 */
 const isSelfOrder = computed(
   () =>
@@ -156,6 +176,21 @@ onMounted(load);
           </p>
           <p v-if="order.review.content" style="margin:4px 0 0">{{ order.review.content }}</p>
         </div>
+      </div>
+
+      <div v-if="showVoice" class="card">
+        <h3 style="margin:0 0 8px">老人求助语音</h3>
+        <p class="muted" style="margin:0 0 10px">老人已开启语音授权，仅用于了解诉求。</p>
+        <button
+          v-if="!voiceUrl"
+          class="btn secondary"
+          :disabled="voiceLoading"
+          @click="loadVoice"
+        >
+          {{ voiceLoading ? '加载中…' : '查看语音摘要并播放' }}
+        </button>
+        <audio v-else :src="voiceUrl" controls style="width:100%"></audio>
+        <p v-if="voiceText" class="note-box" style="margin-top:10px">{{ voiceText }}</p>
       </div>
 
       <div

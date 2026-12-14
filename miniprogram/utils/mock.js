@@ -9,8 +9,6 @@
 import { request } from './request.js';
 
 export const MOCK_CONFIG = {
-  /** 后端不可达时用本地假登录，方便开发者工具预览页面。 */
-  loginFallback: true,
   /** prepay 不可达时用本地假 prepay，跳过 wx.requestPayment，便于无真机联调。 */
   payFallback: true,
   /** Mock 支付后是否调用服务端 POST /api/mock/pay-callback 推进订单。 */
@@ -28,26 +26,12 @@ const PRICE_BASE = {
 };
 const PER_MINUTE = 0.5;
 
-export function isLoginFallbackEnabled() {
-  return MOCK_CONFIG.loginFallback;
-}
-
 export function isPayFallbackEnabled() {
   return MOCK_CONFIG.payFallback;
 }
 
 export function isPayCallbackEnabled() {
   return MOCK_CONFIG.payCallback;
-}
-
-/** 本地假登录：仅用于后端未启动时的页面预览，token 前缀 mock- 便于区分。 */
-export function mockLogin(role) {
-  return {
-    token: 'mock-token-' + String(role || 'CHILD').toLowerCase(),
-    userId: 'mock-user-' + String(role || 'CHILD').toLowerCase(),
-    role: role || 'CHILD',
-    elderId: role === 'ELDER' ? 'elder-mock' : null,
-  };
 }
 
 /**

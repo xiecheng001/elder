@@ -113,6 +113,8 @@ export interface CreateOrderCommand {
   deviceEventId?: string;
   /** 来源手环 deviceId（由自动成单从设备事件带入，供到达 BLE 校验） */
   elderDeviceId?: string;
+  /** 语音授权位：老人求助默认 true，显式传参可覆盖 */
+  elderAuthorizedVoice?: boolean;
 }
 
 export interface CompleteOrderCommand {
@@ -327,7 +329,8 @@ export class OrderService {
       throw badRequest('NOTIFIED_ELDER_REQUIRED', '代下单必须勾选已告知老人');
     }
     let childId: string | null = null;
-    let voiceAuthorized = false;
+    // 老人本人求助的订单默认开启语音，子女侧可直接查看；显式传参可覆盖
+    let voiceAuthorized = actor.role === 'ELDER' ? input.elderAuthorizedVoice !== false : false;
     if (actor.role === 'CHILD') {
       childId = actor.userId;
       if (isSelfOrder) {

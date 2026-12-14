@@ -95,6 +95,10 @@ interface MockObject {
 
 /**
  * Mock OSS：内存保存对象元数据并签发假 URL。
+ * endpoint 支持两种形态：
+ * - 绝对地址（真实 OSS / 自定义反代）：直接拼接；
+ * - 站内相对路径（如 `/api/mock/oss`）：用 publicBaseUrl 补成绝对地址，
+ *   否则小程序 `<image>` 会把相对路径解析到自己的页面域名上导致加载失败。
  * TODO: 接入真实 OSS（阿里云 OSS / S3），替换 signedGetUrl/presignPut/presignPost/headObject。
  */
 export class MockOssAdapter implements OssAdapter {
@@ -105,14 +109,24 @@ export class MockOssAdapter implements OssAdapter {
     private readonly bucket = 'mock-bucket',
     private readonly accessKeyId = 'MOCK_ACCESS_KEY_ID',
     private readonly accessKeySecret = 'MOCK_ACCESS_KEY_SECRET',
+    /** 对外可访问的服务基址，例如 http://192.168.1.10:3000；仅相对 endpoint 时使用 */
+    private readonly publicBaseUrl = '',
   ) {}
+
+  /** 相对 endpoint 需要与 publicBaseUrl 拼接；绝对 endpoint 原样返回。 */
+  private resolveBase(): string {
+    if (/^https?:\/\//i.test(this.endpoint)) {
+      return this.endpoint.replace(/\/+$/, '');
+    }
+    const base = this.publicBaseUrl.replace(/\/+$/, '');
+    return `${base}${this.endpoint.startsWith('/') ? '' : '/'}${this.endpoint}`;
+  }
 
   async signedGetUrl(objectKey: string, ttlSeconds: number): Promise<PresignedGetResult> {
     // TODO: 接入真实 OSS，改为对 objectKey 生成带 Expires/Signature 的 GET 签名
     const expiresAt = Date.now() + ttlSeconds * 1000;
-    // 本地联调使用相对地址，经 Vite 代理到后端 Mock OSS 读取接口
     return {
-      url: `${this.endpoint}/object?key=${encodeURIComponent(objectKey)}&X-Mock-Signature=get&Expires=${expiresAt}`,
+      url: `${this.resolveBase()}/object?key=${encodeURIComponent(objectKey)}&X-Mock-Signature=get&Expires=${expiresAt}`,
       objectKey,
       expiresAt,
     };
@@ -127,8 +141,7 @@ export class MockOssAdapter implements OssAdapter {
     const expiresAt = Date.now() + expiresInSeconds * 1000;
     return {
       uploadType: 'PUT',
-      // 本地 Mock：相对地址 + 后端 /api/mock/oss/upload 接收原始文件
-      url: `${this.endpoint}/upload?key=${encodeURIComponent(objectKey)}&X-Mock-Signature=put&Expires=${expiresAt}`,
+      url: `${this.resolveBase()}/upload?key=${encodeURIComponent(objectKey)}&X-Mock-Signature=put&Expires=${expiresAt}`,
       method: 'PUT',
       headers: { 'Content-Type': contentType },
       objectKey,
@@ -201,13 +214,12 @@ export class MockOssAdapter implements OssAdapter {
     return this.objects.get(objectKey) ?? null;
   }
 
-  /** OSS 表单直传地址：https://<bucket>.<endpoint host>。 */
+  /** OSS 表单直传地址：https://<bucket>.<endpoint host>；Mock 相对端点走 /form。 */
   private actionUrl(): string {
-    if (this.endpoint.startsWith('/')) {
-      return `${this.endpoint}/form`;
+    if (!/^https?:\/\//i.test(this.endpoint)) {
+      return `${this.resolveBase()}/form`;
     }
-    const raw = /^https?:\/\//i.test(this.endpoint) ? this.endpoint : `https://${this.endpoint}`;
-    const url = new URL(raw);
+    const url = new URL(this.endpoint);
     return `${url.protocol}//${this.bucket}.${url.host}`;
   }
 }

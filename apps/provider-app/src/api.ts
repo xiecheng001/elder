@@ -39,20 +39,91 @@ http.interceptors.response.use(
   },
 );
 
-export interface LoginResult {
+export interface AuthUser {
+  id: string;
+  phone: string | null;
+  role: string;
+  createdAt: number;
+}
+
+export interface AuthResult {
   token: string;
-  userId: string;
+  expiresAt: number;
+  user: AuthUser;
+}
+
+/** 当前账号资料：role 为 null 表示已注册但未选择身份。 */
+export interface MeResult {
+  id: string;
+  phone: string | null;
+  role: string | null;
+}
+
+/** 微信登录：已绑定手机号返回 token，否则返回 10 分钟 bindingToken。 */
+export interface WechatLoginResult {
+  token?: string;
+  expiresAt?: number;
+  user?: AuthUser;
+  needsBinding?: boolean;
+  bindingToken?: string;
+  bindingExpiresIn?: number;
+}
+
+function saveAuth(result: AuthResult): AuthResult {
+  if (result.user?.id) localStorage.setItem('provider_user_id', result.user.id);
+  if (result.token) localStorage.setItem('provider_token', result.token);
+  return result;
 }
 
 export const api = {
-  async login(code: string, userId?: string): Promise<LoginResult> {
-    const { data } = await http.post('/api/v1/auth/wx-login', { code, role: ROLE, userId });
-    if (data.userId) localStorage.setItem('provider_user_id', data.userId);
-    if (data.token) localStorage.setItem('provider_token', data.token);
-    return data as LoginResult;
+  /** 发送短信验证码（服务端 60 秒 / 每日 10 次限流）。 */
+  async sendSmsCode(phone: string): Promise<{ expiresIn: number }> {
+    const { data } = await http.post('/api/v1/auth/sms/send', { phone });
+    return data as { expiresIn: number };
+  },
+  /** 验证码登录（未注册时自动建号；注册页可同时写入密码）。 */
+  async loginWithOtp(phone: string, otp: string, password?: string): Promise<AuthResult> {
+    const { data } = await http.post('/api/v1/auth/login/phone-otp', {
+      phone,
+      otp,
+      role: ROLE,
+      ...(password ? { password } : {}),
+    });
+    return saveAuth(data as AuthResult);
+  },
+  /** 密码登录。 */
+  async loginWithPassword(phone: string, password: string): Promise<AuthResult> {
+    const { data } = await http.post('/api/v1/auth/login/password', { phone, password });
+    return saveAuth(data as AuthResult);
+  },
+  /** H5 微信登录：code 由微信授权回调提供（本地联调可用 Mock code）。 */
+  async loginWithWechat(code: string): Promise<WechatLoginResult> {
+    const { data } = await http.post('/api/v1/auth/login/wechat', {
+      code,
+      role: ROLE,
+      platform: 'H5',
+    });
+    const result = data as WechatLoginResult;
+    if (result.token && result.user) saveAuth(result as AuthResult);
+    return result;
+  },
+  /** 微信登录后绑定手机号（手机号 + 验证码）。 */
+  async bindPhone(bindingToken: string, phone: string, otp: string): Promise<AuthResult> {
+    const { data } = await http.post('/api/v1/auth/bind-phone', { bindingToken, phone, otp });
+    return saveAuth(data as AuthResult);
+  },
+  /** 当前登录账号资料（个人中心头部展示）。 */
+  async getMe(): Promise<MeResult> {
+    const { data } = await http.get('/api/v1/users/me');
+    return data as MeResult;
+  },
+  /** 切换身份：服务端写入 users.role 并回发新 token。 */
+  async setRole(role: string): Promise<AuthResult> {
+    const { data } = await http.post('/api/v1/auth/set-role', { role });
+    return data as AuthResult;
   },
   isLoggedIn(): boolean {
-    return !!currentUserId();
+    return !!localStorage.getItem('provider_token');
   },
   logout(): void {
     localStorage.removeItem('provider_token');

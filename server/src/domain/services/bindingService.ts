@@ -36,8 +36,10 @@ export class BindingService {
   async bind(
     actor: Actor,
     elderId: string,
-    voiceAuthorized: boolean,
+    // 语音默认开启：未显式传参时按 true 处理
+    voiceAuthorized = true,
     childIdInput?: string,
+    elderName?: string,
   ): Promise<BindingRecord> {
     let childId: string;
     if (actor.role === 'CHILD') {
@@ -53,17 +55,47 @@ export class BindingService {
     } else {
       throw forbidden('BIND_FORBIDDEN', '仅子女或运营可执行绑定');
     }
-    const binding = await this.deps.bindings.upsert(elderId, childId, voiceAuthorized);
+    const binding = await this.deps.bindings.upsert(
+      elderId,
+      childId,
+      voiceAuthorized,
+      elderName?.trim() || null,
+    );
     await this.deps.ops.insertAudit({
       actorId: actor.userId,
       actorRole: actor.role,
       action: 'ELDER_CHILD_BIND',
       targetType: 'ELDER',
       targetId: elderId,
-      details: { childId, voiceAuthorized },
+      details: { childId, voiceAuthorized, elderName: elderName ?? null },
     });
     this.deps.logger.info('绑定关系已建立', { elderId, childId, voiceAuthorized });
     return binding;
+  }
+
+  /**
+   * 解绑：仅子女可解除自己与长辈的绑定关系。
+   * @rule B-15 解绑后子女不再拥有该长辈的查看/代下单权限
+   */
+  async unbind(actor: Actor, elderId: string): Promise<{ elderId: string; removed: boolean }> {
+    if (actor.role !== 'CHILD') {
+      throw forbidden('UNBIND_FORBIDDEN', '仅子女可解除绑定');
+    }
+    const removed = await this.deps.bindings.remove(elderId, actor.userId);
+    if (!removed) {
+      // 幂等：重复解绑按不存在处理，避免前端重复点击报错
+      throw forbidden('BINDING_NOT_FOUND', '绑定关系不存在或已解除');
+    }
+    await this.deps.ops.insertAudit({
+      actorId: actor.userId,
+      actorRole: actor.role,
+      action: 'ELDER_CHILD_UNBIND',
+      targetType: 'ELDER',
+      targetId: elderId,
+      details: { childId: actor.userId },
+    });
+    this.deps.logger.info('绑定关系已解除', { elderId, childId: actor.userId });
+    return { elderId, removed: true };
   }
 
   /**

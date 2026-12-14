@@ -1,13 +1,13 @@
 /**
  * 微信小程序入口。
- * 全局只保留可配置的后端地址；本地缓存仅允许存 token 与 orderId 等非敏感字段。
+ * 全局只保留可配置的后端地址；本地缓存仅允许存 token、角色标识与 orderId 等非敏感字段。
  *
  * @rule M-04 统一请求封装
  * @rule M-10 缓存不存录音 URL / 完整地址 / 健康信息
  * @rule M-11 订阅消息失败时站内兜底提示
  */
 import { getBaseUrl, setBaseUrl } from './utils/request.js';
-import { initAuth } from './utils/auth.js';
+import { LOGIN_PAGE, getSession, initAuth, ROLE_HOME } from './utils/auth.js';
 
 App({
   globalData: {
@@ -19,9 +19,18 @@ App({
   },
 
   onLaunch() {
-    // 启动只恢复 token（M-10），角色由用户在角色页重新选择。
+    // 冷启动先恢复 token + 角色（M-10）
     initAuth();
     this.globalData.baseUrl = getBaseUrl();
+
+    const session = getSession();
+    if (!session.token || !session.role) {
+      // 登录态不完整：统一回到一键登录页
+      wx.reLaunch({ url: LOGIN_PAGE });
+      return;
+    }
+    // 老用户：跳过登录页直接进入对应角色首页
+    wx.reLaunch({ url: ROLE_HOME[session.role] || LOGIN_PAGE });
   },
 
   /** 后端地址可配：调试时调用 getApp().setBaseUrl('http://192.168.x.x:3000')。 */

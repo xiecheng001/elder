@@ -1,16 +1,8 @@
 <view class="container">
   <view class="hero">
-    <view class="hero__title">尊老爱己</view>
-    <view class="hero__desc">老人一键呼叫 · 本地服务人员上门履约</view>
-  </view>
-
-  <view wx:if="{{currentRole}}" class="card">
-    <view class="row-between">
-      <view>
-        <view class="card__title">当前角色：{{currentRoleLabel}}</view>
-        <view class="muted">如需切换身份，请选择下方角色重新登录</view>
-      </view>
-      <button class="btn btn--ghost role__switch" bindtap="onSwitchRole">切换</button>
+    <view class="hero__title">{{currentRole ? '切换身份' : '选择身份'}}</view>
+    <view class="hero__desc">
+      {{currentRole ? '选择后将切换身份并进入对应首页' : '首次登录请选择你的身份，选择后将进入对应首页'}}
     </view>
   </view>
 
@@ -26,9 +18,7 @@
     <view class="role-card__arrow">›</view>
   </view>
 
-  <button wx:if="{{currentRole}}" class="btn btn--danger" bindtap="onLogout">退出登录</button>
-
   <view class="footer muted">
-    语音授权默认关闭，可由老人单独开启；平台不采集连续位置轨迹。
+    语音授权默认开启，可由老人单独关闭；平台不采集连续位置轨迹。
   </view>
 </view>

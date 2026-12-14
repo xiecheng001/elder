@@ -1,6 +1,7 @@
 import type { Pool } from 'pg';
 import type { ProviderSummary } from '../../../domain/ports';
 import {
+  SQL_DELETE_BINDING,
   SQL_FIND_BINDING,
   SQL_HAS_BINDING,
   SQL_INSERT_BINDING,
@@ -22,6 +23,7 @@ export interface BindingRecord {
   elderId: string;
   childId: string;
   voiceAuthorized: boolean;
+  elderName: string | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -42,6 +44,8 @@ function mapBinding(row: Record<string, unknown>): BindingRecord {
     elderId: String(row.elderId),
     childId: String(row.childId),
     voiceAuthorized: row.voiceAuthorized === true,
+    elderName:
+      row.elderName === null || row.elderName === undefined ? null : String(row.elderName),
     createdAt: Number(row.createdAt ?? 0),
     updatedAt: Number(row.updatedAt ?? 0),
   };
@@ -85,16 +89,27 @@ function mapProviderSummary(row: Record<string, unknown>): ProviderSummary {
 export class PgBindingRepository {
   constructor(private readonly pool: Pool) {}
 
-  async upsert(elderId: string, childId: string, voiceAuthorized: boolean): Promise<BindingRecord> {
+  async upsert(
+    elderId: string,
+    childId: string,
+    voiceAuthorized: boolean,
+    elderName: string | null = null,
+  ): Promise<BindingRecord> {
     const now = Date.now();
     const result = await this.pool.query(SQL_INSERT_BINDING, [
       `bind_${elderId}_${childId}`,
       elderId,
       childId,
       voiceAuthorized,
+      elderName,
       now,
     ]);
     return mapBinding(result.rows[0] as Record<string, unknown>);
+  }
+
+  async remove(elderId: string, childId: string): Promise<boolean> {
+    const result = await this.pool.query(SQL_DELETE_BINDING, [elderId, childId]);
+    return result.rowCount !== null && result.rowCount > 0;
   }
 
   async find(elderId: string, childId: string): Promise<BindingRecord | null> {

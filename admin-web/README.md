@@ -42,7 +42,7 @@ hash 模式，地址形如 `http://localhost:5175/#/orders`。
 
 | 函数 | 方法 + 路径 | 字段 |
 |---|---|---|
-| `login(code, userId?)` | POST `/api/v1/auth/wx-login` | `{code, role:'OPS', userId}` |
+| `loginWithPassword(phone, password)` | POST `/api/v1/auth/login/password` | `{phone, password}`（OPS 账号不支持自助注册） |
 | `listAllOrders(params)` | GET `/api/v1/orders` | `{role:'OPS', status?, keyword?, page?, pageSize?}` |
 | `listTimeoutOrders(params)` | GET `/api/v1/orders` | `{status:'PENDING_ACCEPT', timeout:'true', page, pageSize}` |
 | `listLowConfidenceOrders(params)` | GET `/api/v1/orders` | `{asrConfidence:'lt:0.5', page, pageSize}` |

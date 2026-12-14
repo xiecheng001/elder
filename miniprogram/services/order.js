@@ -128,13 +128,6 @@ export function confirmEvidence(orderId, payload) {
   });
 }
 
-/** 子女端证据展示：服务端只返回短期签名 GET 地址，不缓存（M-10）。 */
-export function getEvidenceUrls(orderId) {
-  return request({ url: '/api/v1/orders/' + orderId + '/evidence/urls', silent: true }).then(
-    (res) => res || []
-  );
-}
-
 /**
  * 语音回放：服务端按 elderAuthorizedVoice 二次校验，未授权返回 403。
  * @rule M-12 / G-18 未授权不返回音频与 ASR

@@ -5,29 +5,31 @@
  */
 
 export const SQL_INSERT_BINDING = `
-  INSERT INTO elder_child_bindings (id, elder_id, child_id, voice_authorized, created_at, updated_at)
-  VALUES ($1, $2, $3, $4, $5, $5)
+  INSERT INTO elder_child_bindings (id, elder_id, child_id, voice_authorized, elder_name, created_at, updated_at)
+  VALUES ($1, $2, $3, $4, $5, $6, $6)
   ON CONFLICT (elder_id, child_id)
-  DO UPDATE SET voice_authorized = EXCLUDED.voice_authorized, updated_at = EXCLUDED.updated_at
+  DO UPDATE SET voice_authorized = EXCLUDED.voice_authorized,
+                elder_name = COALESCE(EXCLUDED.elder_name, elder_child_bindings.elder_name),
+                updated_at = EXCLUDED.updated_at
   RETURNING elder_id AS "elderId", child_id AS "childId", voice_authorized AS "voiceAuthorized",
-            created_at AS "createdAt", updated_at AS "updatedAt"
+            elder_name AS "elderName", created_at AS "createdAt", updated_at AS "updatedAt"
 `;
 
 export const SQL_FIND_BINDING = `
   SELECT elder_id AS "elderId", child_id AS "childId", voice_authorized AS "voiceAuthorized",
-         created_at AS "createdAt", updated_at AS "updatedAt"
+         elder_name AS "elderName", created_at AS "createdAt", updated_at AS "updatedAt"
   FROM elder_child_bindings WHERE elder_id = $1 AND child_id = $2
 `;
 
 export const SQL_LIST_BINDINGS_BY_CHILD = `
   SELECT elder_id AS "elderId", child_id AS "childId", voice_authorized AS "voiceAuthorized",
-         created_at AS "createdAt", updated_at AS "updatedAt"
+         elder_name AS "elderName", created_at AS "createdAt", updated_at AS "updatedAt"
   FROM elder_child_bindings WHERE child_id = $1 ORDER BY created_at ASC
 `;
 
 export const SQL_LIST_BINDINGS_BY_ELDER = `
   SELECT elder_id AS "elderId", child_id AS "childId", voice_authorized AS "voiceAuthorized",
-         created_at AS "createdAt", updated_at AS "updatedAt"
+         elder_name AS "elderName", created_at AS "createdAt", updated_at AS "updatedAt"
   FROM elder_child_bindings WHERE elder_id = $1 ORDER BY created_at ASC
 `;
 
@@ -39,7 +41,12 @@ export const SQL_UPDATE_BINDING_VOICE = `
   UPDATE elder_child_bindings SET voice_authorized = $3, updated_at = $4
   WHERE elder_id = $1 AND child_id = $2
   RETURNING elder_id AS "elderId", child_id AS "childId", voice_authorized AS "voiceAuthorized",
-            created_at AS "createdAt", updated_at AS "updatedAt"
+            elder_name AS "elderName", created_at AS "createdAt", updated_at AS "updatedAt"
+`;
+
+/** 解绑：子女主动解除与长辈的绑定关系 */
+export const SQL_DELETE_BINDING = `
+  DELETE FROM elder_child_bindings WHERE elder_id = $1 AND child_id = $2
 `;
 
 export const SQL_PROVIDER_BY_ID = `

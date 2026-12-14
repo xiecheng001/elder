@@ -49,6 +49,10 @@ function goCreate(mode: 'elder' | 'self') {
   router.push({ name: 'order-create', query: { mode } });
 }
 
+function goProfile() {
+  router.push({ name: 'profile' });
+}
+
 async function load() {
   loading.value = true;
   error.value = '';
@@ -66,6 +70,11 @@ onMounted(load);
 
 <template>
   <div class="page">
+    <div class="list-head">
+      <h2>我的订单</h2>
+      <button class="pill" @click="goProfile">个人中心</button>
+    </div>
+
     <div class="row" style="margin-bottom:14px">
       <button class="btn secondary" @click="goCreate('elder')">＋ 为长辈下单</button>
       <button class="btn" @click="goCreate('self')">＋ 为自己下单</button>
@@ -101,3 +110,16 @@ onMounted(load);
     </div>
   </div>
 </template>
+
+<style scoped>
+.list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.list-head h2 {
+  margin: 0;
+  font-size: 18px;
+}
+</style>

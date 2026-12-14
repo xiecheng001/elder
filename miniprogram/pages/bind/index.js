@@ -1,10 +1,10 @@
 /**
  * 绑定老人。
  * 只收集代下单必需信息，详细地址与手机号仅提交服务端，不写本地缓存（M-10）。
- * 绑定完成后进入独立语音授权页，默认不授权（M-12/M-03）。
+ * 姓名随绑定关系保存，供「我的长辈」列表展示；绑定成功后返回上一页（通常是长辈列表）。
  *
- * @rule M-12 语音授权独立页面
- * @rule M-03 老人单独授权，默认关闭
+ * @rule M-12 语音授权使用独立页面
+ * @rule M-03 语音授权默认开启，老人可单独关闭
  * @rule M-10 不缓存完整地址与健康信息
  */
 import { ensureRole, ROLE } from '../../utils/auth.js';
@@ -74,16 +74,18 @@ Page({
     this.setData({ submitting: true });
     wx.showLoading({ title: '绑定中', mask: true });
     try {
-      const res = await bindElder(phone, { voiceAuthorized: false });
+      const res = await bindElder(phone, { voiceAuthorized: true, elderName: name });
       wx.hideLoading();
       const elderId = (res && res.elderId) || phone;
       if (!elderId) {
         wx.showToast({ title: '绑定成功但缺少老人编号，请重试', icon: 'none' });
         return;
       }
-      // 绑定成功 → 独立语音授权页，默认关闭。
-      wx.navigateTo({
-        url: '/pages/voice-auth/index?elderId=' + encodeURIComponent(elderId) + '&from=bind',
+      wx.showToast({ title: '绑定成功', icon: 'none' });
+      // 返回长辈列表页（若页面栈只有本页则重新进入列表）
+      wx.navigateBack({
+        delta: 1,
+        fail: () => wx.reLaunch({ url: '/pages/elder-list/index' }),
       });
     } catch (err) {
       wx.hideLoading();

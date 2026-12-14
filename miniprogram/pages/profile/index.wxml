@@ -33,7 +33,7 @@
       <text>为设备配网</text>
       <text class="profile__menu-arrow">›</text>
     </view>
-    <view wx:if="{{profile.role === 'CHILD'}}" class="profile__menu-row" bindtap="onOpenBind">
+    <view wx:if="{{profile.role === 'CHILD'}}" class="profile__menu-row" bindtap="onOpenElderList">
       <text>我的长辈（绑定管理）</text>
       <text class="profile__menu-arrow">›</text>
     </view>

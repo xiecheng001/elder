@@ -2,14 +2,14 @@
   <view class="card auth">
     <view class="auth__title">是否允许查看语音</view>
     <view class="auth__desc">
-      求助时设备会录下一段语音，仅用于了解老人诉求。开启后，子女可在订单详情中查看语音摘要；
-      不开启时，语音与文字摘要都会被隐藏。该授权随时可以关闭。
+      求助时设备会录下一段语音，用于了解老人诉求。默认开启，开启后子女可在订单详情中查看语音摘要并播放；
+      关闭后语音与文字摘要都会被隐藏。该授权随时可以修改。
     </view>
 
     <view class="auth__switch-row">
       <view class="auth__switch-label">
         <view class="auth__switch-title">允许子女查看语音</view>
-        <view class="muted">{{allow ? '已开启（可随时关闭）' : '默认关闭'}}</view>
+        <view class="muted">{{allow ? '已开启（可随时关闭）' : '已关闭'}}</view>
       </view>
       <switch checked="{{allow}}" color="#1d4ed8" bindchange="onSwitchChange" />
     </view>
@@ -24,6 +24,6 @@
   </button>
 
   <view class="auth__foot muted">
-    建议由老人本人确认后再开启；如选择关闭，子女仍可查看订单进度与完成留证。
+    建议默认开启。关闭后，子女将无法查听老人的求助语音，但仍可查看订单进度与完成留证。
   </view>
 </view>

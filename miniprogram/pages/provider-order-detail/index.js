@@ -114,8 +114,4 @@ Page({
       success: () => wx.showToast({ title: '地址已复制，请在地图App中粘贴', icon: 'none' }),
     });
   },
-
-  onSwitchRole() {
-    wx.reLaunch({ url: '/pages/role/index' });
-  },
 });

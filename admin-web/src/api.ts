@@ -39,15 +39,30 @@ http.interceptors.response.use(
   },
 );
 
+export interface AuthUser {
+  id: string;
+  phone: string | null;
+  role: string;
+  createdAt: number;
+}
+
+export interface AuthResult {
+  token: string;
+  expiresAt: number;
+  user: AuthUser;
+}
+
 export const api = {
-  async login(code: string, userId?: string): Promise<{ token: string; userId: string }> {
-    const { data } = await http.post('/api/v1/auth/wx-login', { code, role: ROLE, userId });
-    if (data.userId) localStorage.setItem('ops_user_id', data.userId);
-    if (data.token) localStorage.setItem('ops_token', data.token);
-    return data;
+  /** OPS 账号不支持自助注册，统一走手机号 + 密码登录。 */
+  async loginWithPassword(phone: string, password: string): Promise<AuthResult> {
+    const { data } = await http.post('/api/v1/auth/login/password', { phone, password });
+    const result = data as AuthResult;
+    if (result.user?.id) localStorage.setItem('ops_user_id', result.user.id);
+    if (result.token) localStorage.setItem('ops_token', result.token);
+    return result;
   },
   isLoggedIn(): boolean {
-    return !!currentUserId();
+    return !!localStorage.getItem('ops_token');
   },
   logout(): void {
     localStorage.removeItem('ops_token');

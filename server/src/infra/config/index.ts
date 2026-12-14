@@ -19,6 +19,8 @@ const envSchema = z.object({
   OSS_BUCKET: z.string().optional(),
   OSS_ACCESS_KEY_ID: z.string().optional(),
   OSS_ACCESS_KEY_SECRET: z.string().optional(),
+  /** 对外可访问的服务地址（Mock OSS 用它拼绝对图片 URL，小程序/真机需要局域网 IP） */
+  API_PUBLIC_BASE_URL: z.string().optional(),
   ASR_ENDPOINT: z.string().min(1, 'ASR_ENDPOINT 必填'),
   ASR_API_KEY: z.string().min(1, 'ASR_API_KEY 必填'),
   WXPAY_APP_ID: z.string().min(1, 'WXPAY_APP_ID 必填'),
@@ -26,6 +28,9 @@ const envSchema = z.object({
   WXPAY_API_V3_KEY: z.string().min(1, 'WXPAY_API_V3_KEY 必填'),
   WXPAY_SERIAL_NO: z.string().optional(),
   WXPAY_PRIVATE_KEY: z.string().optional(),
+  // 微信登录（code2Session / 手机号解密）；未配置时非生产环境走 Mock 派生身份
+  WX_APPID: z.string().optional(),
+  WX_SECRET: z.string().optional(),
   SCHEDULE_LEAD_HOURS: z.coerce.number().int().positive().default(24),
   DISPATCH_MANUAL_MINUTES: z.coerce.number().int().positive().default(3),
   DISPATCH_CHILD_NOTIFY_MINUTES: z.coerce.number().int().positive().default(30),
@@ -48,6 +53,7 @@ export interface AppConfig {
   ossBucket?: string;
   ossAccessKeyId?: string;
   ossAccessKeySecret?: string;
+  apiPublicBaseUrl?: string;
   asrEndpoint?: string;
   asrApiKey?: string;
   wxpayAppId?: string;
@@ -55,6 +61,8 @@ export interface AppConfig {
   wxpayApiV3Key?: string;
   wxpaySerialNo?: string;
   wxpayPrivateKey?: string;
+  wechatAppId?: string;
+  wechatSecret?: string;
   scheduleLeadHours: number;
   dispatchManualMinutes: number;
   dispatchChildNotifyMinutes: number;
@@ -94,6 +102,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     ossBucket: e.OSS_BUCKET,
     ossAccessKeyId: e.OSS_ACCESS_KEY_ID,
     ossAccessKeySecret: e.OSS_ACCESS_KEY_SECRET,
+    apiPublicBaseUrl: e.API_PUBLIC_BASE_URL,
     asrEndpoint: e.ASR_ENDPOINT,
     asrApiKey: e.ASR_API_KEY,
     wxpayAppId: e.WXPAY_APP_ID,
@@ -101,6 +110,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     wxpayApiV3Key: e.WXPAY_API_V3_KEY,
     wxpaySerialNo: e.WXPAY_SERIAL_NO,
     wxpayPrivateKey: e.WXPAY_PRIVATE_KEY,
+    wechatAppId: e.WX_APPID,
+    wechatSecret: e.WX_SECRET,
     scheduleLeadHours: e.SCHEDULE_LEAD_HOURS,
     dispatchManualMinutes: e.DISPATCH_MANUAL_MINUTES,
     dispatchChildNotifyMinutes: e.DISPATCH_CHILD_NOTIFY_MINUTES,

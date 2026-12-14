@@ -30,11 +30,13 @@ miniprogram/
 
 | 页面路径 | 角色 | 页面职责 |
 |---|---|---|
-| `/pages/role/index` | 公共 | 冷启动首屏：三张角色卡片；选择后 `login(role)` → `wx.reLaunch(ROLE_HOME)` |
+| `/pages/login/index` | 公共 | 唯一登录入口：`open-type="getPhoneNumber"` 微信一键登录；拒绝授权自动降级为手机号 + 验证码；按返回结果直进首页或选身份页 |
+| `/pages/role/index` | 公共 | 身份选择（首次注册未选身份时进入，也用于切换身份）：选择后 `setRole(role)` → `wx.reLaunch(ROLE_HOME)` |
 | `/pages/profile/index` | 公共 | 个人信息：头像/昵称/当前身份；「切换身份」ActionSheet 仅列出其他角色；绑定管理/设备配网入口（子女） |
 | `/pages/ble-provisioning/index` | 子女 | 设备配网：AP 热点配网（默认，POST `192.168.4.1/configure`）+ BLE 配网（备用，0xFF01 分包写入） |
-| `/pages/bind/index` | 子女 | 绑定老人（姓名/手机号/区域/地址/关系）→ `bindElder` → 跳语音授权；入口在下单页「去绑定」与个人信息页 |
-| `/pages/voice-auth/index` | 子女/老人 | 语音授权开关（默认 false）→ `updateVoiceAuthorization` |
+| `/pages/elder-list/index` | 子女 | 我的长辈（绑定管理）：列表/解绑，底部「+ 添加老人」进绑定页 |
+| `/pages/bind/index` | 子女 | 绑定老人（姓名/手机号/区域/地址/关系）→ `bindElder` → 返回长辈列表；入口在长辈列表页「+ 添加老人」与个人信息页 |
+| `/pages/voice-auth/index` | 子女/老人 | 语音授权开关（默认 true，可关闭）→ `updateVoiceAuthorization` |
 | `/pages/order-create/index` | 子女/老人 | 三种模式：为长辈下单（默认）/ 为自己下单 / `?mode=elder` 老人自助（隐藏 Tab 与出价等复杂参数） |
 | `/pages/order-list/index` | 子女 | 左上角个人信息入口；全部/进行中/已完成三 tab，下拉刷新 |
 | `/pages/order-detail/index` | 子女/老人 | 状态时间线、预约倒计时、语音回放、证据墙、取消/确认/异议 |
@@ -68,10 +70,10 @@ miniprogram/
 | `getProviderOrder` | GET `/api/v1/orders/{id}` | → `toProviderView` 裁剪 |
 | `presignEvidence` | POST `/api/v1/orders/{id}/evidence/presign` | `{fileName, contentType}` |
 | `confirmEvidence` | POST `/api/v1/orders/{id}/evidence` | `{objectKey, uploadType, contentType, kind}` |
-| `getEvidenceUrls` | GET `/api/v1/orders/{id}/evidence/urls` | 后端未实现，页面已兜底（见 §6） |
 | `getVoice` | GET `/api/v1/orders/{id}/audio` | 归一为 `{audioUrl, asrText, expiresAt}` |
 | `services/elder.js` `listBindings` | GET `/api/v1/elders` | — |
-| `bindElder` | POST `/api/v1/elders/{elderId}/bind` | `{voiceAuthorized, childId?}` |
+| `bindElder` | POST `/api/v1/elders/{elderId}/bind` | `{voiceAuthorized, childId?, elderName?}` |
+| `unbindElder` | DELETE `/api/v1/elders/{elderId}/unbind` | —（仅 CHILD） |
 | `updateVoiceAuthorization` | POST `/api/v1/elders/{elderId}/voice-authorization` | `{authorized}` |
 | `listElderOrders` | GET `/api/v1/orders` | `{role:'ELDER'}` |
 | `services/pay.js` `createPrepay` | POST `/api/v1/orders/{id}/pay/prepay` | `{platform:'MINIPROGRAM'}` |
@@ -80,7 +82,9 @@ miniprogram/
 | `uploadEvidence` | presign → OSS `action` → 确认 | presign `{fileName, contentType:'image/jpeg', uploadType:'FORM'}`；确认 `{objectKey, uploadType, contentType, kind}` |
 | `saveTextEvidence` | POST `/api/v1/orders/{id}/evidence` | `{evidenceType, text, contentType:'text/plain'}` |
 | `utils/location.js` `reportCurrentLocation` | POST `/api/v1/providers/location`（后端未实现，见 §6） | `{latitude, longitude}` |
-| `utils/auth.js` `login` | POST `/api/v1/auth/wx-login` | `{code, role}` |
+| `utils/auth.js` `wechatOneTapLogin(payload)` | POST `/api/v1/auth/login/wechat` | `{code, phoneCode?, phone?, otp?, platform:'MINIPROGRAM'}` |
+| `utils/auth.js` `setRole` | POST `/api/v1/auth/set-role` | `{role}`（Bearer 未选身份的 token） |
+| `utils/auth.js` `sendSmsCode` | POST `/api/v1/auth/sms/send` | `{phone}` |
 
 证据 `kind` 映射（`evidenceKind()`）：`MEDICAL_ORDER/REPORT_PHOTO/BODY_CONDITION → MEDICAL`，
 `ITEM_PHOTO/FINISH_PHOTO → ERRAND`，其余 `OTHER`。
@@ -158,22 +162,36 @@ ABNORMAL_STATUS                        异常态集合
 - 其他标签：`COMPLETION_LABEL`（MEDICAL 陪诊类 / ERRAND 跑腿类）、`PAID_BY_LABEL`（ELDER 老人自付 / CHILD 子女支付 / OTHER 其他支付）
 - `pages/pay/index.js` 内另有一份局部 `statusLabel()`（仅 3 个状态），与 `format.js` 重复。
 
-## 5. 角色与守卫
+## 5. 冷启动登录闭环与守卫
 
 ```text
-pages/role → wx.login(code) → services/auth.login(code, role)
-  → POST /api/v1/auth/wx-login {code, role}
-  → applySession(): globalData + 缓存 token（不缓存身份与敏感信息）
-  → wx.reLaunch(ROLE_HOME[role])
+app.js onLaunch → initAuth()（恢复 token + role）
+ ├─ 两者都在 → wx.reLaunch(ROLE_HOME[role])            # 老用户直接进首页
+ └─ 缺失其一时 → wx.reLaunch('/pages/login/index')
+
+pages/login  唯一登录入口
+ ├─ 主路径：getPhoneNumber 授权 → phoneCode
+ │    → wx.login() 取 code
+ │    → POST /api/v1/auth/login/wechat {code, phoneCode, platform:'MINIPROGRAM'}
+ └─ 降级：e.detail.errMsg 含 deny（或拿不到 phoneCode）→ 切到手机号 + 验证码表单
+      → POST /api/v1/auth/sms/send {phone}
+      → POST /api/v1/auth/login/wechat {code, phone, otp, platform:'MINIPROGRAM'}
+ 两条路径统一分流：
+  ├─ {token, role}               → 保存 token → wx.reLaunch(ROLE_HOME[role])
+  └─ {token, needsRoleSelection} → 保存临时 token → /pages/role/index
+
+pages/role  选择身份
+  → POST /api/v1/auth/set-role {role}（Bearer 未选身份的 token）
+  → 新 token（含 role）→ wx.reLaunch(ROLE_HOME[role])
 ```
 
-所有页面入口 `ensureRole(ROLE.X)`，不匹配直接 `reLaunch` 回角色选择页；401 由 `request.js` 统一重登录。
+所有页面的 `ensureRole(ROLE.X)` 会校验 token 与角色：无 token 回登录页，角色不符回身份选择页；
+401 由 `request.js` 统一清理登录态并 `reLaunch` 回 `/pages/login/index`。
 
 ## 6. 已知差异
 
 | 项 | 现状 |
 |---|---|
-| `GET /orders/:id/evidence/urls` | 小程序保留调用，后端未实现；页面已捕获异常并回退为按 `completionEvidence` key 顺序展示标签 |
 | 位置上报 | 小程序调 `POST /api/v1/providers/location`，后端仅有 `POST /api/v1/orders/:id/location`；上报失败被 `silent` 忽略，不影响大厅浏览 |
 | 子女评价 | 小程序无入口，仅 H5 子女端实现 |
 | 接单人履约动作 | 仅接单；出发/到达/开始/完成未接入 |

@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
 import { Pool, type PoolClient } from 'pg';
+import bcrypt from 'bcryptjs';
 
 /**
  * 本地联调测试数据。
@@ -10,12 +10,20 @@ import { Pool, type PoolClient } from 'pg';
 
 const ELDER_ID = 'elder-demo-001';
 const CHILD_ID = 'child-demo-001';
-/** H5 子女端默认用 code=child-demo 登录时，Mock 适配器派生出的 userId。 */
-const DERIVED_CHILD_ID = `wx_${createHash('sha1').update('child-demo').digest('hex').slice(0, 12)}`;
 const PROVIDER_A = 'provider-demo-001';
 const PROVIDER_B = 'provider-demo-002';
 const PROVIDER_C = 'provider-demo-003';
 const OPS_ID = 'ops-demo-001';
+/** 演示账号统一密码（真实鉴权走 users.password_hash + bcrypt）。 */
+const DEMO_PASSWORD = 'demo1234';
+const DEMO_USERS: Array<{ id: string; phone: string; role: string }> = [
+  { id: CHILD_ID, phone: '13800000101', role: 'CHILD' },
+  { id: ELDER_ID, phone: '13800000102', role: 'ELDER' },
+  { id: PROVIDER_A, phone: '13800000001', role: 'PROVIDER' },
+  { id: PROVIDER_B, phone: '13800000002', role: 'PROVIDER' },
+  { id: PROVIDER_C, phone: '13800000003', role: 'PROVIDER' },
+  { id: OPS_ID, phone: '13800000109', role: 'OPS' },
+];
 const DEVICE_ID = 'demo-device-001';
 const REGION = '四川省成都市武侯区';
 const ADDRESS = '四川省成都市武侯区人民南路四段 88 号 3 单元 501';
@@ -307,11 +315,11 @@ const orders: SeedOrder[] = [
     updated_at: now - days(1),
     child_note: '老人临时不需要了。',
   }),
-  // 子女“为自己下单”：受益人/下单人均为 H5 默认登录派生的 userId
+  // 子女“为自己下单”：受益人/下单人均为演示子女账号
   baseOrder({
     id: 'demo_order_011',
-    elder_id: DERIVED_CHILD_ID,
-    child_id: DERIVED_CHILD_ID,
+    elder_id: CHILD_ID,
+    child_id: CHILD_ID,
     status: 'PENDING_PAY',
     category: '代取药',
     category_confidence: 0.96,
@@ -430,16 +438,37 @@ async function main(): Promise<void> {
     await client.query('DELETE FROM device_bindings WHERE device_id = $1', [DEVICE_ID]);
     await client.query("DELETE FROM device_event WHERE event_id LIKE 'demo_event_%'");
     await client.query('DELETE FROM audit_logs WHERE actor_id = $1', [OPS_ID]);
+    await client.query(
+      `DELETE FROM users WHERE id IN (${DEMO_USERS.map((_, index) => `$${index + 1}`).join(',')})`,
+      DEMO_USERS.map((user) => user.id),
+    );
 
-    // 绑定关系：显式 userId 与 H5 默认 code 派生 userId 都能看到演示订单
-    for (const childId of [CHILD_ID, DERIVED_CHILD_ID]) {
+    // 演示账号：手机号 + 密码登录（手机号口径与 providers.phone 保持一致）
+    const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 4);
+    for (const user of DEMO_USERS) {
       await client.query(
-        `INSERT INTO elder_child_bindings
-          (id, elder_id, child_id, voice_authorized, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6)`,
-        [`bind_${ELDER_ID}_${childId}`, ELDER_ID, childId, true, now - days(30), now - days(1)],
+        `INSERT INTO users
+          (id, phone, password_hash, wx_unionid, wx_openid, role, created_at, updated_at)
+         VALUES ($1, $2, $3, NULL, NULL, $4, $5, $6)`,
+        [user.id, user.phone, passwordHash, user.role, now - days(30), now - days(1)],
       );
     }
+
+    // 绑定关系：演示子女账号可查看老人订单
+    await client.query(
+      `INSERT INTO elder_child_bindings
+        (id, elder_id, child_id, voice_authorized, elder_name, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [
+        `bind_${ELDER_ID}_${CHILD_ID}`,
+        ELDER_ID,
+        CHILD_ID,
+        true,
+        '张桂英',
+        now - days(30),
+        now - days(1),
+      ],
+    );
 
     // 接单人（provider-demo-003 故意离线，用于验证人工派单只列在线人员）
     await client.query(
@@ -661,10 +690,10 @@ async function main(): Promise<void> {
     await client.query('COMMIT');
 
     console.log('[seed] 测试数据写入完成');
-    console.log(`  子女端 userId: ${CHILD_ID}（或默认 code=child-demo → ${DERIVED_CHILD_ID}）`);
-    console.log(`  老人端 userId: ${ELDER_ID}`);
-    console.log(`  接单人 userId: ${PROVIDER_A} / ${PROVIDER_B}（${PROVIDER_C} 离线）`);
-    console.log(`  运营端 userId: ${OPS_ID}`);
+    console.log(`  统一密码: ${DEMO_PASSWORD}`);
+    for (const user of DEMO_USERS) {
+      console.log(`  ${user.role.padEnd(8)} ${user.phone}  userId=${user.id}`);
+    }
     console.log(`  订单数量: ${orders.length}`);
     console.log('  覆盖状态: 待支付/待接单/已接单/服务中/待确认/已完成/争议/预约/低置信度/已取消');
   } catch (error) {

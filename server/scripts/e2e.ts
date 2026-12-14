@@ -1,4 +1,6 @@
 import { createApp } from '../src/api/app';
+import bcrypt from 'bcryptjs';
+import { AuthService } from '../src/domain/services/authService';
 import { AutoOrderService } from '../src/domain/services/autoOrderService';
 import { BindingService } from '../src/domain/services/bindingService';
 import { NotificationService } from '../src/domain/services/notificationService';
@@ -12,6 +14,7 @@ import { PgDeviceEventRepository } from '../src/infra/db/repos/deviceEventRepo';
 import { PgOpsRepository, PgPaymentSupport } from '../src/infra/db/repos/opsRepo';
 import { PgOrderRepository } from '../src/infra/db/repos/orderRepo';
 import { PgReviewRepository } from '../src/infra/db/repos/reviewRepo';
+import { PgUserRepository } from '../src/infra/db/repos/userRepo';
 import { createLogger } from '../src/infra/logger';
 import { DeviceEventConsumer } from '../src/infra/mqtt/consumer';
 import { MemoryMqttTransport } from '../src/infra/mqtt/transport';
@@ -20,7 +23,7 @@ import { MockPaymentAdapter } from '../src/infra/payment';
 import { acquireLock } from '../src/infra/redis/lock';
 import { createRedisKv } from '../src/infra/redis';
 import { MockVirtualNumberAdapter } from '../src/infra/virtual-number';
-import { MockWxLoginAdapter } from '../src/infra/wx-login';
+import { WechatAuthAdapter } from '../src/infra/wechat';
 import type { LockPort } from '../src/domain/ports';
 
 /**
@@ -74,17 +77,9 @@ function assert(condition: unknown, message: string): asserts condition {
   }
 }
 
-/** 登录换取真实 JWT，后续业务请求统一带 Bearer。 */
-async function loginToken(
-  baseUrl: string,
-  role: string,
-  userId: string,
-): Promise<string> {
-  const res = await call(baseUrl, '/api/v1/auth/wx-login', 'POST', {
-    code: `e2e-${role}-${userId}`,
-    role,
-    userId,
-  });
+/** 密码登录换取真实 JWT（e2e 用户由脚本预置，token 载荷 userId 可控）。 */
+async function loginToken(baseUrl: string, phone: string, password: string): Promise<string> {
+  const res = await call(baseUrl, '/api/v1/auth/login/password', 'POST', { phone, password });
   assert(res.status === 200 && typeof res.body.token === 'string', `登录失败 HTTP ${res.status}`);
   return String(res.body.token);
 }
@@ -130,7 +125,22 @@ async function main(): Promise<void> {
   const oss = new MockOssAdapter();
   const virtualNumbers = new MockVirtualNumberAdapter();
   const payment = new MockPaymentAdapter();
-  const wxLogin = new MockWxLoginAdapter(jwtSecret, JWT_EXPIRES_IN);
+  const users = new PgUserRepository(pool);
+  const wechat = new WechatAuthAdapter(
+    process.env.WX_APPID,
+    process.env.WX_SECRET,
+    logger,
+    'development',
+  );
+  const auth = new AuthService({
+    users,
+    cache: redis.store,
+    wechat,
+    logger,
+    jwtSecret,
+    jwtExpiresIn: JWT_EXPIRES_IN,
+    logSmsCode: true,
+  });
   const locks: LockPort = { acquire: (key, ttlSeconds) => acquireLock(redis.store, key, ttlSeconds) };
   const notifications = new NotificationService({ store: redis.store, ops, logger });
 
@@ -182,7 +192,7 @@ async function main(): Promise<void> {
   const app = createApp({
     orders: orderService,
     bindings: bindingService,
-    wxLogin,
+    auth,
     jwtSecret,
     payment,
     deviceConsumer: consumer,
@@ -205,9 +215,30 @@ async function main(): Promise<void> {
   const baseUrl = `http://127.0.0.1:${address.port}`;
   logger.info('e2e 服务已启动', { baseUrl });
 
-  // 先完成登录换取 JWT，业务接口不再发送 x-role / x-user-id
-  const childToken = await loginToken(baseUrl, 'CHILD', childId);
-  const providerToken = await loginToken(baseUrl, 'PROVIDER', providerId);
+  // 先预置两端账号（密码登录换取 JWT），业务接口统一发送 Bearer
+  const password = 'e2e-pass-123';
+  const passwordHash = await bcrypt.hash(password, 4);
+  const childPhone = `199${suffix.replace(/\D/g, '').slice(-8).padStart(8, '0')}`;
+  const providerPhone = `198${suffix.replace(/\D/g, '').slice(-8).padStart(8, '0')}`;
+  const now = Date.now();
+  for (const [id, phone, role] of [
+    [childId, childPhone, 'CHILD'],
+    [providerId, providerPhone, 'PROVIDER'],
+  ] as const) {
+    await users.insert({
+      id,
+      phone,
+      passwordHash,
+      wxUnionid: null,
+      wxOpenid: null,
+      role,
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+
+  const childToken = await loginToken(baseUrl, childPhone, password);
+  const providerToken = await loginToken(baseUrl, providerPhone, password);
 
   try {
     const bindRes = await call(baseUrl, '/api/v1/mock/device-binding', 'POST', {
@@ -244,7 +275,8 @@ async function main(): Promise<void> {
     );
     assert(childView.status === 200, `子女查看订单 HTTP ${childView.status}`);
     assert(childView.body.status === 'PENDING_PAY', `订单状态 ${String(childView.body.status)}`);
-    assert(!('audioRef' in childView.body), '子女未授权时不应返回 audioRef');
+    // 设备求助自动成单默认开启语音授权，子女可直接看到语音对象 key
+    assert('audioRef' in childView.body, '默认授权时子女应能拿到 audioRef');
 
     const prepayRes = await call(
       baseUrl,
@@ -288,18 +320,16 @@ async function main(): Promise<void> {
     );
     assert(acceptAgain.status === 409, `重复接单应 409，实际 ${acceptAgain.status}`);
 
-    for (const step of ['depart', 'start']) {
-      const stepRes = await call(
-        baseUrl,
-        `/api/v1/orders/${orderId}/${step}`,
-        'POST',
-        undefined,
-        bearer(providerToken),
-      );
-      assert(stepRes.status === 200, `${step} HTTP ${stepRes.status}`);
-    }
+    // 出发 → 到达打卡（BLE 物理在场为硬门槛，固件 GATT 已读取验证令牌）→ 开始服务
+    const departRes = await call(
+      baseUrl,
+      `/api/v1/orders/${orderId}/depart`,
+      'POST',
+      undefined,
+      bearer(providerToken),
+    );
+    assert(departRes.status === 200, `depart HTTP ${departRes.status}`);
 
-    // 到达打卡：BLE 物理在场为硬门槛（固件 GATT 已读取验证令牌）
     const arriveRes = await call(
       baseUrl,
       `/api/v1/orders/${orderId}/arrive`,
@@ -308,6 +338,15 @@ async function main(): Promise<void> {
       bearer(providerToken),
     );
     assert(arriveRes.status === 200, `arrive HTTP ${arriveRes.status}`);
+
+    const startRes = await call(
+      baseUrl,
+      `/api/v1/orders/${orderId}/start`,
+      'POST',
+      undefined,
+      bearer(providerToken),
+    );
+    assert(startRes.status === 200, `start HTTP ${startRes.status}`);
 
     const presignRes = await call(
       baseUrl,

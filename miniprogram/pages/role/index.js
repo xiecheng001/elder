@@ -1,12 +1,21 @@
 /**
- * 角色选择 / 切换入口。
- * 子女、老人、接单人通过同一入口登录并进入各自首页；角色不落缓存（M-10）。
+ * 身份选择页。
+ * 仅在「已注册但未选身份」时进入：选择后调用 set-role 写入 users.role 并进入对应首页。
+ * 已登录且有身份的用户不会停留在此页。
  *
- * @rule M-05 角色由服务端下发
+ * @rule M-05 角色由服务端下发，页面只做展示与入口跳转
  * @rule M-01 子女端核心路径从代下单开始
  * @rule M-02 老人端只辅助查看，不要求操作
  */
-import { ROLE, ROLE_LABEL, ROLE_HOME, login, getSession, logout } from '../../utils/auth.js';
+import {
+  LOGIN_PAGE,
+  ROLE,
+  ROLE_HOME,
+  ROLE_LABEL,
+  ROLE_PAGE,
+  getSession,
+  setRole,
+} from '../../utils/auth.js';
 
 Page({
   data: {
@@ -34,6 +43,11 @@ Page({
 
   onLoad() {
     const session = getSession();
+    // 没有登录态：不能选身份，回到一键登录页
+    if (!session.token) {
+      wx.reLaunch({ url: LOGIN_PAGE });
+      return;
+    }
     this.setData({
       currentRole: session.role || '',
       currentRoleLabel: ROLE_LABEL[session.role] || '',
@@ -44,36 +58,19 @@ Page({
     if (this.data.loading) return;
     const role = e.currentTarget.dataset.role;
     this.setData({ loading: true });
-    wx.showLoading({ title: '登录中', mask: true });
+    wx.showLoading({ title: '设置身份', mask: true });
     try {
-      await login(role);
+      await setRole(role);
       wx.hideLoading();
-      wx.reLaunch({ url: ROLE_HOME[role] || '/pages/role/index' });
+      wx.reLaunch({ url: ROLE_HOME[role] || ROLE_PAGE });
     } catch (err) {
       wx.hideLoading();
       wx.showToast({
-        title: (err && err.message) || '登录失败，请重试',
+        title: (err && err.message) || '设置身份失败，请重试',
         icon: 'none',
       });
     } finally {
       this.setData({ loading: false });
     }
-  },
-
-  onSwitchRole() {
-    this.setData({ currentRole: '', currentRoleLabel: '' });
-  },
-
-  onLogout() {
-    wx.showModal({
-      title: '退出登录',
-      content: '退出后需要重新选择角色，本地登录信息将清除。',
-      success: (res) => {
-        if (!res.confirm) return;
-        logout();
-        this.setData({ currentRole: '', currentRoleLabel: '' });
-        wx.showToast({ title: '已退出', icon: 'none' });
-      },
-    });
   },
 });

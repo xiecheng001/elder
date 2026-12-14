@@ -25,14 +25,23 @@ export function createEldersRouter(bindings: BindingService): Router {
     '/:elderId/bind',
     validateBody(bindElderSchema),
     asyncHandler(async (req, res) => {
-      const body = req.body as { voiceAuthorized: boolean; childId?: string };
+      const body = req.body as { voiceAuthorized: boolean; childId?: string; elderName?: string };
       const binding = await bindings.bind(
         req.user!,
         req.params.elderId,
         body.voiceAuthorized,
         body.childId,
+        body.elderName,
       );
       res.status(201).json(binding);
+    }),
+  );
+
+  // 解绑：子女解除自己与长辈的绑定关系
+  router.delete(
+    '/:elderId/unbind',
+    asyncHandler(async (req, res) => {
+      res.json(await bindings.unbind(req.user!, req.params.elderId));
     }),
   );
 

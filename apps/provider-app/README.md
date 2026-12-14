@@ -8,7 +8,7 @@ apps/provider-app/src
 ├── router.ts            createWebHashHistory + 登录守卫
 ├── api.ts               axios 实例 + 履约接口
 ├── ble/bleArrival.ts    Web Bluetooth 在场校验（ElderBand）
-└── views/               LoginView / OrderHallView / OrderDetailView
+└── views/               LoginView / RegisterView / ProfileView / OrderHallView / OrderDetailView
 ```
 
 ## 1. 运行
@@ -22,6 +22,7 @@ npm run build
 
 开发态 `vite.config.ts` 将 `/api` 代理到 `http://localhost:3000`；生产用 `VITE_API_BASE_URL`。
 请求拦截器注入 `Authorization: Bearer <localStorage.provider_token>`。
+微信公众号授权需配置 `VITE_WX_APPID`；未配置时微信内也走模拟 code 联调。
 
 ## 2. 路由与页面关系
 
@@ -30,15 +31,23 @@ hash 模式，地址形如 `http://localhost:5174/#/hall`。
 | 路径 | name | 页面组件 | 说明 |
 |---|---|---|---|
 | `/` | — | — | 重定向 `/hall` |
-| `/login` | `login` | `views/LoginView.vue` | Mock 登录，`role=PROVIDER` |
-| `/hall` | `hall` | `views/OrderHallView.vue` | 订单大厅：区域筛选、20s 轮询、新单「叮咚」、抢单 |
+| `/login` | `login` | `views/LoginView.vue` | 密码登录（默认）/ 验证码登录 / 微信登录 + 绑定手机号弹窗，`role=PROVIDER` |
+| `/register` | `register` | `views/RegisterView.vue` | 手机号 + 密码 + 验证码注册 |
+| `/hall` | `hall` | `views/OrderHallView.vue` | 订单大厅：区域筛选、20s 轮询、新单「叮咚」、抢单，顶部「个人中心」 |
+| `/profile` | `profile` | `views/ProfileView.vue` | 个人中心：账号资料、切换身份、退出登录 |
 | `/orders/:id` | `order-detail` | `views/OrderDetailView.vue` | 履约详情：接单/出发/到达/开始/证据/完成/无责取消 |
 
 ## 3. 页面与 API 的调用关系
 
 | 函数 | 方法 + 路径 | 请求字段 |
 |---|---|---|
-| `login(code, userId?)` | POST `/api/v1/auth/wx-login` | `{code, role:'PROVIDER', userId}` |
+| `sendSmsCode(phone)` | POST `/api/v1/auth/sms/send` | `{phone}` |
+| `loginWithOtp(phone, otp, password?)` | POST `/api/v1/auth/login/phone-otp` | `{phone, otp, role:'PROVIDER', password?}` |
+| `loginWithPassword(phone, password)` | POST `/api/v1/auth/login/password` | `{phone, password}` |
+| `loginWithWechat(code)` | POST `/api/v1/auth/login/wechat` | `{code, role:'PROVIDER', platform:'H5'}` |
+| `bindPhone(bindingToken, phone, otp)` | POST `/api/v1/auth/bind-phone` | `{bindingToken, phone, otp}` |
+| `getMe()` | GET `/api/v1/users/me` | —（`{id, phone, role}`） |
+| `setRole(role)` | POST `/api/v1/auth/set-role` | `{role}` |
 | `listOrders(city?)` | GET `/api/v1/orders` | query `{role:'PROVIDER', city?}` |
 | `getOrder(id)` | GET `/api/v1/orders/{id}` | — |
 | `accept(id)` | POST `/api/v1/orders/{id}/accept` | — |

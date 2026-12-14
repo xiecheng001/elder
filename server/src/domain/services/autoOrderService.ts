@@ -178,6 +178,8 @@ export class AutoOrderService {
         deviceEventId: event.eventId,
         // 到达打卡需要按 deviceId 匹配手环广播
         elderDeviceId: event.deviceId,
+        // 业务要求：老人求助语音默认上传并允许子女查看
+        elderAuthorizedVoice: true,
       },
     );
     const orderId = String(created.id);

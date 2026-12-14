@@ -31,11 +31,9 @@
             <view class="picker-value">{{elderName || '请选择长辈'}}</view>
           </picker>
         </view>
-        <button class="elder-row__bind" bindtap="goBind">去绑定</button>
       </view>
       <view wx:else class="empty-bind">
         <view class="muted">尚未绑定长辈，绑定后即可为长辈代下单。</view>
-        <button class="btn btn--primary" bindtap="goBind">去绑定</button>
       </view>
     </view>
 

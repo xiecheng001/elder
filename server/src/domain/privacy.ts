@@ -183,7 +183,7 @@ export function filterForChild(
     view.childNote = order.childNote;
   }
   view.address = order.addressFull ?? order.addressRegion;
-  // Rule G-18: 未获老人单独授权时，子女端一律不返回语音原声与 ASR 全文
+  // Rule G-18: 未授权时子女端不返回语音原声与 ASR 全文（授权位默认开启）
   if (elderAuthorizedVoice) {
     view.audioRef = order.audioRef;
     view.asrText = order.asrText;
@@ -193,7 +193,7 @@ export function filterForChild(
 
 /** 判定子女是否可以访问语音（订单级授权位）。 */
 export function canChildAccessVoice(order: OrderRecord): boolean {
-  // Rule G-18: 老人授权以 elderAuthorizedVoice 为准，默认 false
+  // Rule G-18: 授权位默认开启，老人可主动关闭后子女端不再返回语音
   return order.elderAuthorizedVoice === true;
 }
 

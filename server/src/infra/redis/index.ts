@@ -20,6 +20,8 @@ export interface KvStore {
   set(key: string, value: string, options?: KvSetOptions): Promise<boolean>;
   del(key: string): Promise<number>;
   expire(key: string, seconds: number): Promise<boolean>;
+  /** 原子自增；键首次创建时写入 TTL（验证码频率限制依赖该原子性）。 */
+  incr(key: string, ttlSeconds?: number): Promise<number>;
   keys(pattern: string): Promise<string[]>;
   geoAdd(key: string, lng: number, lat: number, member: string): Promise<number>;
   geoPos(key: string, member: string): Promise<GeoPosition | null>;
@@ -71,6 +73,17 @@ export class MemoryKvStore implements KvStore {
     }
     entry.expiresAt = Date.now() + seconds * 1000;
     return true;
+  }
+
+  async incr(key: string, ttlSeconds?: number): Promise<number> {
+    const current = await this.get(key);
+    const next = Number(current ?? '0') + 1;
+    const entry = this.data.get(key);
+    this.data.set(key, {
+      value: String(next),
+      expiresAt: entry?.expiresAt ?? (ttlSeconds ? Date.now() + ttlSeconds * 1000 : null),
+    });
+    return next;
   }
 
   async keys(pattern: string): Promise<string[]> {
@@ -129,6 +142,14 @@ export class RedisKvStore implements KvStore {
 
   async expire(key: string, seconds: number): Promise<boolean> {
     return (await this.client.expire(key, seconds)) === 1;
+  }
+
+  async incr(key: string, ttlSeconds?: number): Promise<number> {
+    const value = await this.client.incr(key);
+    if (value === 1 && ttlSeconds) {
+      await this.client.expire(key, ttlSeconds);
+    }
+    return value;
   }
 
   async keys(pattern: string): Promise<string[]> {

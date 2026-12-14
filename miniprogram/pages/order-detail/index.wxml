@@ -104,14 +104,18 @@
       <view class="evidence-grid">
         <view wx:for="{{evidenceList}}" wx:key="key" class="evidence-item">
           <image
-            wx:if="{{item.url}}"
+            wx:if="{{item.url && !item.failed}}"
             class="evidence-image"
             src="{{item.url}}"
             mode="aspectFill"
             data-url="{{item.url}}"
+            data-index="{{index}}"
+            binderror="onImageError"
             bindtap="onPreviewEvidence"
           />
-          <view wx:else class="evidence-placeholder">留证已提交</view>
+          <view wx:else class="evidence-placeholder">
+            {{item.failed ? '图片加载失败' : '留证已提交'}}
+          </view>
           <view class="evidence-label">{{item.label}}</view>
         </view>
       </view>
@@ -127,7 +131,5 @@
       class="btn btn--primary"
       bindtap="onGoPay"
     >去支付</button>
-
-    <button class="btn btn--ghost" bindtap="onSwitchRole">切换角色</button>
   </block>
 </view>
